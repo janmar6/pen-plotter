@@ -44,6 +44,8 @@ export type PlotPlacement = {
 export type PlotPolyline = {
   points: Point[]
   closed: boolean
+  /** Pen tap at first point (no stroke — for fill dots). */
+  dot?: boolean
 }
 
 export type PlotMove = {
@@ -51,6 +53,8 @@ export type PlotMove = {
   y: number
   pen: 'up' | 'down'
   feed?: number
+  /** Brief dwell after pen down (for dots). */
+  dwell?: boolean
 }
 
 export type PlotPlan = {

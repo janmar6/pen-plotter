@@ -1,7 +1,7 @@
 import { forwardRef } from 'react'
 import { Circle, Group, Line as KonvaLine, Rect } from 'react-konva'
 import type Konva from 'konva'
-import { getShapeFillPaths, rectangleLocalFillPaths } from '@/core/fill-patterns'
+import { type FillPath, getShapeFillPaths, rectangleLocalFillPaths } from '@/core/fill-patterns'
 import { getObjectBounds } from '@/core/geometry'
 import type { Drawable, Point } from '@/core/scene-model'
 import { PEN_VISUAL_WIDTH } from '@/core/scene-model'
@@ -65,7 +65,33 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
     listening: interactive,
   }
 
-  const worldFillPaths = 'fill' in object && object.fill ? getShapeFillPaths(object) : []
+  const worldFillPaths: FillPath[] =
+    'fill' in object && object.fill ? getShapeFillPaths(object) : []
+
+  const renderFillPaths = (paths: FillPath[], keyPrefix: string) =>
+    paths.map((path, i) =>
+      path.dot ? (
+        <Circle
+          key={`${keyPrefix}-dot-${i}`}
+          x={path.points[0].x}
+          y={path.points[0].y}
+          radius={0.35}
+          fill={strokeColor}
+          strokeEnabled={false}
+          listening={false}
+        />
+      ) : (
+        <KonvaLine
+          key={`${keyPrefix}-fill-${i}`}
+          points={path.points.flatMap((p) => [p.x, p.y])}
+          {...lineProps}
+          listening={false}
+          lineCap="round"
+          lineJoin="round"
+          closed={path.closed}
+        />
+      ),
+    )
 
   switch (object.type) {
     case 'line':
@@ -94,16 +120,7 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
     case 'circle':
       return (
         <Group {...groupProps}>
-          {worldFillPaths.map((path, i) => (
-            <KonvaLine
-              key={`fill-${i}`}
-              points={path.flatMap((p) => [p.x, p.y])}
-              {...lineProps}
-              listening={false}
-              lineCap="round"
-              lineJoin="round"
-            />
-          ))}
+          {renderFillPaths(worldFillPaths, 'c')}
           <Circle
             {...lineProps}
             x={object.center.x}
@@ -125,16 +142,7 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
           {...groupProps}
           {...(isTransforming ? {} : { x: cx, y: cy, rotation: object.rotation })}
         >
-          {fillPaths.map((path, i) => (
-            <KonvaLine
-              key={`fill-${i}`}
-              points={path.flatMap((p) => [p.x, p.y])}
-              {...lineProps}
-              listening={false}
-              lineCap="round"
-              lineJoin="round"
-            />
-          ))}
+          {renderFillPaths(fillPaths, 'r')}
           <Rect
             {...lineProps}
             x={-w / 2}
@@ -151,16 +159,7 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
       const closed = [...object.points, object.points[0]]
       return (
         <Group {...groupProps}>
-          {worldFillPaths.map((path, i) => (
-            <KonvaLine
-              key={`fill-${i}`}
-              points={path.flatMap((p) => [p.x, p.y])}
-              {...lineProps}
-              listening={false}
-              lineCap="round"
-              lineJoin="round"
-            />
-          ))}
+          {renderFillPaths(worldFillPaths, 'p')}
           <KonvaLine
             {...lineProps}
             points={closed.flatMap((p) => [p.x, p.y])}

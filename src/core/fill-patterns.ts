@@ -8,13 +8,22 @@ export type FillStyle = {
   sizeMm: number
   /** Circle radius for the circles pattern (mm). */
   circleSizeMm?: number
+  /** Pattern shift in mm — range ±sizeMm. */
+  offsetX?: number
+  offsetY?: number
 }
 
 export const DEFAULT_PATTERN_SIZE_MM = 5
 export const DEFAULT_CIRCLE_SIZE_MM = 2
 
 const CIRCLE_BOUNDARY_SEGMENTS = 64
-const DOT_SEGMENTS = 12
+const CHAIN_EPS = 0.05
+
+export type FillPath = {
+  points: Point[]
+  closed?: boolean
+  dot?: boolean
+}
 
 export function pointInPolygon(p: Point, polygon: Point[]): boolean {
   if (polygon.length < 3) return false
@@ -83,10 +92,10 @@ function boundsOfPolygon(polygon: Point[]) {
   return { minX, minY, maxX, maxY }
 }
 
-function circlePolyline(center: Point, radius: number): Point[] {
+function circlePolyline(center: Point, radius: number, segments = 24): Point[] {
   const pts: Point[] = []
-  for (let i = 0; i <= DOT_SEGMENTS; i++) {
-    const angle = (i / DOT_SEGMENTS) * Math.PI * 2
+  for (let i = 0; i <= segments; i++) {
+    const angle = (i / segments) * Math.PI * 2
     pts.push({
       x: center.x + Math.cos(angle) * radius,
       y: center.y + Math.sin(angle) * radius,
@@ -95,10 +104,68 @@ function circlePolyline(center: Point, radius: number): Point[] {
   return pts
 }
 
-function squareGridPoints(minX: number, minY: number, maxX: number, maxY: number, pitch: number): Point[] {
+function near(a: Point, b: Point, eps = CHAIN_EPS): boolean {
+  return Math.hypot(a.x - b.x, a.y - b.y) <= eps
+}
+
+function pushClippedPolyline(paths: FillPath[], points: Point[], boundary: Point[]) {
+  for (const chain of clipPolylineToPolygon(points, boundary)) {
+    if (chain.length < 2) continue
+    let len = 0
+    for (let i = 1; i < chain.length; i++) {
+      len += Math.hypot(chain[i].x - chain[i - 1].x, chain[i].y - chain[i - 1].y)
+    }
+    if (len < 0.05) continue
+    const closed = chain.length >= 3 && near(chain[0], chain[chain.length - 1])
+    paths.push({ points: chain, closed })
+  }
+}
+
+/** Chain clipped segments into continuous polylines. */
+function clipPolylineToPolygon(points: Point[], polygon: Point[]): Point[][] {
+  const chains: Point[][] = []
+  let current: Point[] = []
+
+  for (let i = 0; i < points.length - 1; i++) {
+    for (const seg of clipSegmentToPolygon(points[i], points[i + 1], polygon)) {
+      if (seg.length < 2) continue
+      if (current.length === 0) {
+        current = [seg[0], seg[1]]
+      } else if (near(current[current.length - 1], seg[0])) {
+        current.push(seg[1])
+      } else {
+        if (current.length >= 2) chains.push(current)
+        current = [seg[0], seg[1]]
+      }
+    }
+  }
+
+  if (current.length >= 2) chains.push(current)
+  return chains
+}
+
+function gridLines(min: number, max: number, origin: number, pitch: number): number[] {
+  const n0 = Math.floor((min - origin) / pitch)
+  const n1 = Math.ceil((max - origin) / pitch) + 1
+  const lines: number[] = []
+  for (let n = n0; n <= n1; n++) {
+    lines.push(origin + n * pitch)
+  }
+  return lines
+}
+
+function squareGridPoints(
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  pitch: number,
+  originX = 0,
+  originY = 0,
+): Point[] {
   const pts: Point[] = []
-  const x0 = Math.floor(minX / pitch) * pitch
-  const y0 = Math.floor(minY / pitch) * pitch
+  const x0 = Math.floor((minX - originX) / pitch) * pitch + originX
+  const y0 = Math.floor((minY - originY) / pitch) * pitch + originY
   for (let y = y0; y <= maxY + pitch * 0.01; y += pitch) {
     for (let x = x0; x <= maxX + pitch * 0.01; x += pitch) {
       pts.push({ x, y })
@@ -119,14 +186,22 @@ function hexagonVertices(center: Point, radius: number): Point[] {
   return pts
 }
 
-function hexGridPoints(minX: number, minY: number, maxX: number, maxY: number, pitch: number): Point[] {
+function hexGridPoints(
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  pitch: number,
+  originX = 0,
+  originY = 0,
+): Point[] {
   const pts: Point[] = []
   const rowH = pitch * (Math.sqrt(3) / 2)
-  const y0 = Math.floor(minY / rowH) * rowH
-  let row = 0
+  const y0 = Math.floor((minY - originY) / rowH) * rowH + originY
+  let row = Math.round((y0 - originY) / rowH)
   for (let y = y0; y <= maxY + rowH * 0.01; y += rowH, row++) {
     const xOffset = row % 2 === 0 ? 0 : pitch / 2
-    const x0 = Math.floor((minX - xOffset) / pitch) * pitch + xOffset
+    const x0 = Math.floor((minX - xOffset - originX) / pitch) * pitch + xOffset + originX
     for (let x = x0; x <= maxX + pitch * 0.01; x += pitch) {
       pts.push({ x, y })
     }
@@ -134,61 +209,76 @@ function hexGridPoints(minX: number, minY: number, maxX: number, maxY: number, p
   return pts
 }
 
-export function generateFillPattern(boundary: Point[], fill: FillStyle): Point[][] {
+export function generateFillPattern(boundary: Point[], fill: FillStyle): FillPath[] {
   if (boundary.length < 3 || fill.sizeMm <= 0) return []
 
   const pitch = fill.sizeMm
+  const ox = fill.offsetX ?? 0
+  const oy = fill.offsetY ?? 0
   const { minX, minY, maxX, maxY } = boundsOfPolygon(boundary)
-  const paths: Point[][] = []
+  const paths: FillPath[] = []
+
+  const x0 = Math.floor(minX / pitch) * pitch + ox
+  const y0 = Math.floor(minY / pitch) * pitch + oy
 
   switch (fill.pattern) {
     case 'square': {
-      for (let y = minY; y <= maxY + 0.001; y += pitch) {
+      for (const y of gridLines(minY - 1, maxY + pitch, y0, pitch)) {
         for (const seg of clipSegmentToPolygon({ x: minX - 1, y }, { x: maxX + 1, y }, boundary)) {
-          if (Math.hypot(seg[1].x - seg[0].x, seg[1].y - seg[0].y) >= 0.05) paths.push(seg)
+          if (Math.hypot(seg[1].x - seg[0].x, seg[1].y - seg[0].y) >= 0.05) {
+            paths.push({ points: seg })
+          }
         }
       }
-      for (let x = minX; x <= maxX + 0.001; x += pitch) {
+      for (const x of gridLines(minX - 1, maxX + pitch, x0, pitch)) {
         for (const seg of clipSegmentToPolygon({ x, y: minY - 1 }, { x, y: maxY + 1 }, boundary)) {
-          if (Math.hypot(seg[1].x - seg[0].x, seg[1].y - seg[0].y) >= 0.05) paths.push(seg)
-        }
-      }
-      break
-    }
-    case 'dots': {
-      const dotR = Math.min(pitch * 0.12, 0.4)
-      for (const p of squareGridPoints(minX, minY, maxX, maxY, pitch)) {
-        if (pointInPolygon(p, boundary)) paths.push(circlePolyline(p, dotR))
-      }
-      break
-    }
-    case 'hex': {
-      const dotR = Math.min(pitch * 0.12, 0.4)
-      for (const p of hexGridPoints(minX, minY, maxX, maxY, pitch)) {
-        if (pointInPolygon(p, boundary)) paths.push(circlePolyline(p, dotR))
-      }
-      break
-    }
-    case 'hexLines': {
-      const hexR = pitch * 0.5
-      for (const center of hexGridPoints(minX, minY, maxX, maxY, pitch)) {
-        const verts = hexagonVertices(center, hexR)
-        for (let i = 0; i < 6; i++) {
-          const a = verts[i]
-          const b = verts[(i + 1) % 6]
-          for (const seg of clipSegmentToPolygon(a, b, boundary)) {
-            if (Math.hypot(seg[1].x - seg[0].x, seg[1].y - seg[0].y) >= 0.05) {
-              paths.push(seg)
-            }
+          if (Math.hypot(seg[1].x - seg[0].x, seg[1].y - seg[0].y) >= 0.05) {
+            paths.push({ points: seg })
           }
         }
       }
       break
     }
+    case 'dots': {
+      for (const p of squareGridPoints(minX - pitch, minY - pitch, maxX + pitch, maxY + pitch, pitch, ox, oy)) {
+        if (pointInPolygon(p, boundary)) paths.push({ points: [p], dot: true })
+      }
+      break
+    }
+    case 'hex': {
+      for (const p of hexGridPoints(minX - pitch, minY - pitch, maxX + pitch, maxY + pitch, pitch, ox, oy)) {
+        if (pointInPolygon(p, boundary)) paths.push({ points: [p], dot: true })
+      }
+      break
+    }
+    case 'hexLines': {
+      const hexR = pitch * 0.5
+      for (const center of hexGridPoints(
+        minX - hexR - pitch,
+        minY - hexR - pitch,
+        maxX + hexR + pitch,
+        maxY + hexR + pitch,
+        pitch,
+        ox,
+        oy,
+      )) {
+        const verts = hexagonVertices(center, hexR)
+        pushClippedPolyline(paths, [...verts, verts[0]], boundary)
+      }
+      break
+    }
     case 'circles': {
       const r = fill.circleSizeMm ?? DEFAULT_CIRCLE_SIZE_MM
-      for (const p of squareGridPoints(minX, minY, maxX, maxY, pitch)) {
-        if (pointInPolygon(p, boundary)) paths.push(circlePolyline(p, r))
+      for (const p of squareGridPoints(
+        minX - r - pitch,
+        minY - r - pitch,
+        maxX + r + pitch,
+        maxY + r + pitch,
+        pitch,
+        ox,
+        oy,
+      )) {
+        pushClippedPolyline(paths, circlePolyline(p, r), boundary)
       }
       break
     }
@@ -249,25 +339,26 @@ export function getShapeBoundary(object: Drawable): Point[] | null {
   }
 }
 
-export function getShapeFillPaths(object: Drawable): Point[][] {
+export function getShapeFillPaths(object: Drawable): FillPath[] {
   const boundary = getShapeBoundary(object)
   if (!boundary || !('fill' in object) || !object.fill) return []
   return generateFillPattern(boundary, object.fill)
 }
 
 /** Rectangle outline is drawn in a centered local group — fill paths must match. */
-export function rectangleLocalFillPaths(rect: Rectangle, paths: Point[][]): Point[][] {
+export function rectangleLocalFillPaths(rect: Rectangle, paths: FillPath[]): FillPath[] {
   const cx = rect.x + rect.width / 2
   const cy = rect.y + rect.height / 2
   const rad = (-rect.rotation * Math.PI) / 180
   const cos = Math.cos(rad)
   const sin = Math.sin(rad)
 
-  return paths.map((path) =>
-    path.map((p) => {
+  return paths.map((path) => ({
+    ...path,
+    points: path.points.map((p) => {
       const dx = p.x - cx
       const dy = p.y - cy
       return { x: dx * cos - dy * sin, y: dx * sin + dy * cos }
     }),
-  )
+  }))
 }

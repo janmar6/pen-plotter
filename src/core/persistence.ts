@@ -1,6 +1,6 @@
 import type { CanvasSizeId, PageRotation } from './canvas-sizes'
 import { CANVAS_SIZES, DEFAULT_CANVAS_SIZE, pageRotationFromLegacy } from './canvas-sizes'
-import { DEFAULT_LINE_SPACING } from './scene-model'
+import { DEFAULT_FAT_TEXT, DEFAULT_LINE_SPACING } from './scene-model'
 import type { Drawable, ProjectFile, Scene } from './scene-model'
 
 export function serializeProject(
@@ -46,8 +46,11 @@ function normalizeLoadedObject(value: Drawable): Drawable {
   if (value.type === 'rectangle' && typeof value.rotation !== 'number') {
     return { ...value, rotation: 0 }
   }
-  if (value.type === 'text' && typeof value.lineSpacing !== 'number') {
-    return { ...value, lineSpacing: DEFAULT_LINE_SPACING }
+  if (value.type === 'text') {
+    const text = { ...value }
+    if (typeof text.lineSpacing !== 'number') text.lineSpacing = DEFAULT_LINE_SPACING
+    if (typeof text.fat !== 'boolean') text.fat = DEFAULT_FAT_TEXT
+    return text
   }
   return value
 }

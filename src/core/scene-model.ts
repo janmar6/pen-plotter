@@ -10,6 +10,9 @@ export type StrokeStyle = {
 /** Stroke width in mm — renders ~1.2px at default zoom (3px/mm). */
 export const PEN_VISUAL_WIDTH = 0.4
 
+/** Smallest Hershey text height (mm) — still readable on a pen plotter. */
+export const MIN_FONT_SIZE_MM = 2
+
 export type DrawableBase = {
   id: string
   stroke: StrokeStyle
@@ -56,8 +59,12 @@ export type TextObject = DrawableBase & {
   fontSize: number
   /** Baseline-to-baseline spacing as a multiple of fontSize. */
   lineSpacing: number
+  /** Double-stroke / bold titles. */
+  fat: boolean
   paths: Point[][]
 }
+
+export const DEFAULT_FAT_TEXT = false
 
 export type FillableDrawable = Circle | Rectangle | Polygon
 

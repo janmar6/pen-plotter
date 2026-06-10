@@ -22,6 +22,14 @@ export function planStrokes(
   let bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
 
   for (const poly of polylines) {
+    if (poly.dot && poly.points.length >= 1) {
+      const p = poly.points[0]
+      moves.push({ x: p.x, y: p.y, pen: 'up', feed: profile.travelFeedMmMin })
+      bounds = updateBounds(bounds, p.x, p.y)
+      moves.push({ x: p.x, y: p.y, pen: 'down', feed: profile.drawFeedMmMin, dwell: true })
+      continue
+    }
+
     if (poly.points.length < 2) continue
 
     const [first, ...rest] = poly.points

@@ -108,6 +108,76 @@ body {
   color: #334155;
 }
 
+.pattern-offset {
+  margin-top: 0.5rem;
+}
+
+.pattern-offset-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: #64748b;
+  margin-bottom: 0.35rem;
+}
+
+.pattern-offset-label span {
+  font-weight: 600;
+  color: #334155;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.pattern-offset-pad {
+  position: relative;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background:
+    linear-gradient(#e2e8f0 1px, transparent 1px),
+    linear-gradient(90deg, #e2e8f0 1px, transparent 1px),
+    #f8fafc;
+  background-size: 20px 20px;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.pattern-offset-crosshair-h,
+.pattern-offset-crosshair-v {
+  position: absolute;
+  background: #94a3b8;
+  pointer-events: none;
+}
+
+.pattern-offset-crosshair-h {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.pattern-offset-crosshair-v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.pattern-offset-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+}
+
 .hint {
   font-size: 0.75rem;
   color: #94a3b8;

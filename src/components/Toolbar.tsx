@@ -3,7 +3,7 @@ import { CANVAS_SIZES } from '@/core/canvas-sizes'
 import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
 import { downloadProject, deserializeProject } from '@/core/persistence'
 import type { FillPatternId } from '@/core/fill-patterns'
-import { isFillable, type TextObject, type Tool } from '@/core/scene-model'
+import { isFillable, MIN_FONT_SIZE_MM, type TextObject, type Tool } from '@/core/scene-model'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import {
   clearScene,
@@ -14,14 +14,17 @@ import {
   rotatePage,
   setCanvasSize,
   setFillPattern,
+  setFatText,
   setFontSize,
   setLineSpacing,
   setPatternCircleSize,
+  updateTextFat,
   setPatternSize,
   setTool,
   undo,
   updateTextLineSpacing,
 } from '@/store/editor-store'
+import { PatternOffsetPad } from './PatternOffsetPad'
 
 const TOOLS: { id: Tool; label: string; icon: string }[] = [
   { id: 'select', label: 'Select', icon: '↖' },
@@ -51,9 +54,12 @@ export function Toolbar({ onEditText }: ToolbarProps) {
     tool,
     fontSize,
     lineSpacing,
+    fatText,
     fillPattern,
     patternSize,
     patternCircleSize,
+    patternOffsetX,
+    patternOffsetY,
     canvasSize,
     pageRotation,
     selectedIds,
@@ -71,7 +77,10 @@ export function Toolbar({ onEditText }: ToolbarProps) {
   const displayFillPattern = selectedFillable?.fill?.pattern ?? fillPattern
   const displayPatternSize = selectedFillable?.fill?.sizeMm ?? patternSize
   const displayCircleSize = selectedFillable?.fill?.circleSizeMm ?? patternCircleSize
+  const displayOffsetX = selectedFillable?.fill?.offsetX ?? patternOffsetX
+  const displayOffsetY = selectedFillable?.fill?.offsetY ?? patternOffsetY
   const displayLineSpacing = selectedText?.lineSpacing ?? lineSpacing
+  const displayFat = selectedText?.fat ?? fatText
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleLoad = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -154,9 +163,9 @@ export function Toolbar({ onEditText }: ToolbarProps) {
             Font size (mm)
             <input
               type="range"
-              min={3}
+              min={MIN_FONT_SIZE_MM}
               max={30}
-              step={1}
+              step={0.5}
               value={selectedText?.fontSize ?? fontSize}
               onChange={(e) => setFontSize(parseFloat(e.target.value))}
               disabled={!!selectedText}
@@ -178,6 +187,18 @@ export function Toolbar({ onEditText }: ToolbarProps) {
               }}
             />
             <span>{displayLineSpacing.toFixed(2)}</span>
+          </label>
+          <label className="slider-label" style={{ marginTop: '0.35rem' }}>
+            <input
+              type="checkbox"
+              checked={displayFat}
+              onChange={(e) => {
+                const fat = e.target.checked
+                if (selectedText) updateTextFat(selectedText.id, fat)
+                else setFatText(fat)
+              }}
+            />
+            Fat text (double stroke)
           </label>
           <p className="hint">Click canvas to place · Double-click text to edit</p>
         </section>
@@ -224,6 +245,13 @@ export function Toolbar({ onEditText }: ToolbarProps) {
               />
               <span>{displayCircleSize}</span>
             </label>
+          )}
+          {displayFillPattern !== 'none' && (
+            <PatternOffsetPad
+              offsetX={displayOffsetX}
+              offsetY={displayOffsetY}
+              rangeMm={displayPatternSize * 2}
+            />
           )}
           <p className="hint">
             {tool === 'polygon'

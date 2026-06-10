@@ -12,7 +12,12 @@ import {
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
 import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
 import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
-import { DEFAULT_LINE_SPACING, DEFAULT_STROKE, isFillable } from '@/core/scene-model'
+import {
+  DEFAULT_FAT_TEXT,
+  DEFAULT_LINE_SPACING,
+  DEFAULT_STROKE,
+  isFillable,
+} from '@/core/scene-model'
 import { textToPaths } from '@/fonts/hershey'
 
 export type DraftShape =
@@ -39,9 +44,12 @@ export type EditorState = {
   tool: Tool
   fontSize: number
   lineSpacing: number
+  fatText: boolean
   fillPattern: FillPatternId
   patternSize: number
   patternCircleSize: number
+  patternOffsetX: number
+  patternOffsetY: number
   canvasSize: CanvasSizeId
   pageRotation: PageRotation
   selectedIds: string[]
@@ -60,9 +68,12 @@ let state: EditorState = {
   tool: 'line',
   fontSize: 10,
   lineSpacing: DEFAULT_LINE_SPACING,
+  fatText: DEFAULT_FAT_TEXT,
   fillPattern: 'none',
   patternSize: DEFAULT_PATTERN_SIZE_MM,
   patternCircleSize: DEFAULT_CIRCLE_SIZE_MM,
+  patternOffsetX: 0,
+  patternOffsetY: 0,
   canvasSize: DEFAULT_CANVAS_SIZE,
   pageRotation: 0,
   selectedIds: [],
@@ -77,6 +88,8 @@ function buildFill(): FillStyle | undefined {
   const fill: FillStyle = {
     pattern: state.fillPattern,
     sizeMm: state.patternSize,
+    offsetX: state.patternOffsetX,
+    offsetY: state.patternOffsetY,
   }
   if (state.fillPattern === 'circles') {
     fill.circleSizeMm = state.patternCircleSize
@@ -171,13 +184,31 @@ export function setLineSpacing(spacing: number) {
   notify()
 }
 
+export function setFatText(fat: boolean) {
+  state = { ...state, fatText: fat }
+  notify()
+}
+
+export function updateTextFat(id: string, fat: boolean) {
+  const obj = state.scene.objects.find((o) => o.id === id)
+  if (!obj || obj.type !== 'text') return
+  const paths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, fat)
+  updateObject(id, { fat, paths })
+}
+
 export function setFillPattern(pattern: FillPatternId) {
   state = { ...state, fillPattern: pattern }
   applyFillToSelection()
 }
 
 export function setPatternSize(sizeMm: number) {
-  state = { ...state, patternSize: sizeMm }
+  const clampedOffset = clampPatternOffset(state.patternOffsetX, state.patternOffsetY, sizeMm)
+  state = {
+    ...state,
+    patternSize: sizeMm,
+    patternOffsetX: clampedOffset.offsetX,
+    patternOffsetY: clampedOffset.offsetY,
+  }
   const selected = new Set(state.selectedIds)
   const ids = state.scene.objects.filter((o) => selected.has(o.id) && isFillable(o) && o.fill).map((o) => o.id)
   if (ids.length === 0) {
@@ -190,7 +221,8 @@ export function setPatternSize(sizeMm: number) {
       scene: {
         objects: state.scene.objects.map((obj) => {
           if (!ids.includes(obj.id) || !isFillable(obj) || !obj.fill) return obj
-          return { ...obj, fill: { ...obj.fill, sizeMm } }
+          const offset = clampPatternOffset(obj.fill.offsetX ?? 0, obj.fill.offsetY ?? 0, sizeMm)
+          return { ...obj, fill: { ...obj.fill, sizeMm, ...offset } }
         }),
       },
     }
@@ -220,6 +252,61 @@ export function setPatternCircleSize(sizeMm: number) {
   })
 }
 
+function clampPatternOffset(offsetX: number, offsetY: number, pitch: number) {
+  const half = pitch
+  return {
+    offsetX: Math.max(-half, Math.min(half, offsetX)),
+    offsetY: Math.max(-half, Math.min(half, offsetY)),
+  }
+}
+
+function activePatternPitch(): number {
+  if (state.selectedIds.length === 1) {
+    const obj = state.scene.objects.find((o) => o.id === state.selectedIds[0])
+    if (obj && isFillable(obj) && obj.fill) return obj.fill.sizeMm
+  }
+  return state.patternSize
+}
+
+function applyPatternOffsetToSelection(offsetX: number, offsetY: number) {
+  const selected = new Set(state.selectedIds)
+  const ids = state.scene.objects.filter((o) => selected.has(o.id) && isFillable(o) && o.fill).map((o) => o.id)
+  if (ids.length === 0) return
+  state = {
+    ...state,
+    scene: {
+      objects: state.scene.objects.map((obj) => {
+        if (!ids.includes(obj.id) || !isFillable(obj) || !obj.fill) return obj
+        const pitch = obj.fill.sizeMm
+        const clamped = clampPatternOffset(offsetX, offsetY, pitch)
+        return { ...obj, fill: { ...obj.fill, ...clamped } }
+      }),
+    },
+  }
+}
+
+export function setPatternOffset(offsetX: number, offsetY: number) {
+  const clamped = clampPatternOffset(offsetX, offsetY, activePatternPitch())
+  const selected = new Set(state.selectedIds)
+  const ids = state.scene.objects.filter((o) => selected.has(o.id) && isFillable(o) && o.fill).map((o) => o.id)
+  if (ids.length === 0) {
+    state = { ...state, patternOffsetX: clamped.offsetX, patternOffsetY: clamped.offsetY }
+    notify()
+    return
+  }
+  commit(() => {
+    state = { ...state, patternOffsetX: clamped.offsetX, patternOffsetY: clamped.offsetY }
+    applyPatternOffsetToSelection(clamped.offsetX, clamped.offsetY)
+  })
+}
+
+export function setPatternOffsetLive(offsetX: number, offsetY: number) {
+  const clamped = clampPatternOffset(offsetX, offsetY, activePatternPitch())
+  state = { ...state, patternOffsetX: clamped.offsetX, patternOffsetY: clamped.offsetY }
+  applyPatternOffsetToSelection(clamped.offsetX, clamped.offsetY)
+  notify()
+}
+
 function applyFillToSelection() {
   const selected = new Set(state.selectedIds)
   const fillableIds = state.scene.objects.filter((o) => selected.has(o.id) && isFillable(o)).map((o) => o.id)
@@ -246,7 +333,7 @@ function applyFillToSelection() {
 export function updateTextLineSpacing(id: string, lineSpacing: number) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(obj.content, obj.fontSize, lineSpacing)
+  const paths = textToPaths(obj.content, obj.fontSize, lineSpacing, obj.fat)
   updateObject(id, { lineSpacing, paths })
 }
 
@@ -351,7 +438,7 @@ export function updateObject(id: string, updates: Partial<Drawable>) {
 export function updateTextContent(id: string, content: string) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(content, obj.fontSize, obj.lineSpacing)
+  const paths = textToPaths(content, obj.fontSize, obj.lineSpacing, obj.fat)
   updateObject(id, { content, paths })
 }
 

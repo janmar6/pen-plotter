@@ -87,6 +87,9 @@ export function generateKlipperGcode(
     const cmd = move.pen === 'down' ? 'G1' : 'G0'
     const feed = move.feed ?? (move.pen === 'down' ? profile.drawFeedMmMin : profile.travelFeedMmMin)
     lines.push(`${cmd} X${fmt(move.x)} Y${fmt(move.y)} F${Math.round(feed)}`)
+    if (move.dwell) {
+      lines.push(`G4 P${profile.zDwellDownMs}`)
+    }
   }
 
   lines.push(...footer(profile))

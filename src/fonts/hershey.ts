@@ -79,6 +79,10 @@ const rowmans = loadFont()
 const HERSHEY_CAP_HEIGHT = 21
 import { DEFAULT_LINE_SPACING } from '@/core/scene-model'
 
+const FAT_OFFSET_RATIO = 0.055
+const MIN_FAT_OFFSET_MM = 0.25
+const MAX_FAT_OFFSET_MM = 0.6
+
 /** Match the original hershey npm package: paths use screen Y (negated). */
 function stringToPaths(string: string): HersheyResult {
   if (!string.length) {
@@ -143,10 +147,42 @@ function lineToPaths(line: string, fontSize: number): Point[][] {
     .filter((path) => path.length >= 2)
 }
 
+function parallelOffsetPath(path: Point[], offset: number): Point[] {
+  if (path.length < 2) return path
+
+  const out: Point[] = []
+  for (let i = 0; i < path.length; i++) {
+    let dx = 0
+    let dy = 0
+    if (i === 0) {
+      dx = path[1].x - path[0].x
+      dy = path[1].y - path[0].y
+    } else if (i === path.length - 1) {
+      dx = path[i].x - path[i - 1].x
+      dy = path[i].y - path[i - 1].y
+    } else {
+      dx = path[i + 1].x - path[i - 1].x
+      dy = path[i + 1].y - path[i - 1].y
+    }
+    const len = Math.hypot(dx, dy) || 1
+    const nx = -dy / len
+    const ny = dx / len
+    out.push({ x: path[i].x + nx * offset, y: path[i].y + ny * offset })
+  }
+  return out
+}
+
+function fattenPaths(paths: Point[][], fontSize: number): Point[][] {
+  const offset = Math.min(MAX_FAT_OFFSET_MM, Math.max(MIN_FAT_OFFSET_MM, fontSize * FAT_OFFSET_RATIO))
+  const second = paths.map((path) => parallelOffsetPath(path, offset))
+  return [...paths, ...second]
+}
+
 export function textToPaths(
   text: string,
   fontSize: number,
   lineSpacing = DEFAULT_LINE_SPACING,
+  fat = false,
 ): Point[][] {
   if (!text) return []
 
@@ -162,7 +198,7 @@ export function textToPaths(
     }
   }
 
-  return allPaths
+  return fat ? fattenPaths(allPaths, fontSize) : allPaths
 }
 
 export function estimateTextWidth(text: string, fontSize: number): number {

@@ -1,4 +1,4 @@
-import { getShapeFillPaths } from './fill-patterns'
+import { type FillPath, getShapeFillPaths } from './fill-patterns'
 import { transformPoints } from './geometry'
 import type { Drawable, Point } from './scene-model'
 import type { PlotPolyline } from './plot-model'
@@ -51,11 +51,15 @@ function rectangleToPolyline(
   return { points: dedupePoints(points), closed: true }
 }
 
-function pathsToPolylines(paths: Point[][]): PlotPolyline[] {
+function fillPathsToPolylines(paths: FillPath[]): PlotPolyline[] {
   return paths
     .map((path) => {
-      const points = dedupePoints(path)
-      return points.length >= 2 ? { points, closed: false } : null
+      if (path.dot && path.points.length >= 1) {
+        return { points: [path.points[0]], closed: false, dot: true }
+      }
+      const points = dedupePoints(path.points)
+      if (points.length < 2) return null
+      return { points, closed: path.closed ?? false }
     })
     .filter((p): p is PlotPolyline => p !== null)
 }
@@ -77,13 +81,13 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
       if (points.length >= 3) {
         out.push({ points: [...points, points[0]], closed: true })
       }
-      out.push(...pathsToPolylines(getShapeFillPaths(object)))
+      out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
       break
     }
     case 'circle':
       if (object.radius > 0) {
         out.push(circleToPolyline(object.center, object.radius))
-        out.push(...pathsToPolylines(getShapeFillPaths(object)))
+        out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
       }
       break
     case 'rectangle': {
@@ -91,7 +95,7 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
       const h = Math.abs(object.height)
       if (w > 0 && h > 0) {
         out.push(rectangleToPolyline(object.x, object.y, w, h, object.rotation))
-        out.push(...pathsToPolylines(getShapeFillPaths(object)))
+        out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
       }
       break
     }
