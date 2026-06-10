@@ -1,0 +1,491 @@
+import { v4 as uuid } from 'uuid'
+import type { CanvasSizeId, PageRotation } from '@/core/canvas-sizes'
+import { DEFAULT_CANVAS_SIZE } from '@/core/canvas-sizes'
+import {
+  applyRotationDelta,
+  getObjectBounds,
+  normalizeRectangle,
+  transformObject,
+  transformSceneForPageRotation,
+  translateObject,
+} from '@/core/geometry'
+import type { Drawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
+import { DEFAULT_STROKE } from '@/core/scene-model'
+import { textToPaths } from '@/fonts/hershey'
+
+export type DraftShape =
+  | { type: 'line'; start: Point; end: Point }
+  | { type: 'circle'; center: Point; radius: number }
+  | { type: 'rectangle'; corner1: Point; corner2: Point }
+  | { type: 'freehand'; points: Point[] }
+
+export type DimensionEdit =
+  | { type: 'line'; start: Point; end: Point }
+  | { type: 'circle'; center: Point; radius: number }
+  | { type: 'rectangle'; corner1: Point; corner2: Point }
+
+type Snapshot = {
+  scene: Scene
+  canvasSize: CanvasSizeId
+  pageRotation: PageRotation
+  selectedIds: string[]
+}
+
+export type EditorState = {
+  scene: Scene
+  tool: Tool
+  fontSize: number
+  canvasSize: CanvasSizeId
+  pageRotation: PageRotation
+  selectedIds: string[]
+  draft: DraftShape | null
+  dimensionEdit: DimensionEdit | null
+  canUndo: boolean
+  canRedo: boolean
+}
+
+type Listener = () => void
+
+const MAX_HISTORY = 60
+
+let state: EditorState = {
+  scene: { objects: [] },
+  tool: 'line',
+  fontSize: 10,
+  canvasSize: DEFAULT_CANVAS_SIZE,
+  pageRotation: 0,
+  selectedIds: [],
+  draft: null,
+  dimensionEdit: null,
+  canUndo: false,
+  canRedo: false,
+}
+
+let history: Snapshot[] = []
+let historyIndex = -1
+let gestureSaved = false
+let gestureBaseline: Snapshot | null = null
+
+const listeners = new Set<Listener>()
+
+function snapshot(): Snapshot {
+  return {
+    scene: structuredClone(state.scene),
+    canvasSize: state.canvasSize,
+    pageRotation: state.pageRotation,
+    selectedIds: [...state.selectedIds],
+  }
+}
+
+function updateHistoryFlags() {
+  state.canUndo = historyIndex > 0
+  state.canRedo = historyIndex < history.length - 1
+}
+
+function pushHistoryAfter() {
+  const snap = snapshot()
+  if (historyIndex >= 0 && JSON.stringify(history[historyIndex]) === JSON.stringify(snap)) {
+    return
+  }
+
+  history = history.slice(0, historyIndex + 1)
+  history.push(snap)
+  if (history.length > MAX_HISTORY) {
+    history.shift()
+  }
+  historyIndex = history.length - 1
+  updateHistoryFlags()
+}
+
+function restoreSnapshot(snap: Snapshot) {
+  state = {
+    ...state,
+    scene: structuredClone(snap.scene),
+    canvasSize: snap.canvasSize,
+    pageRotation: snap.pageRotation,
+    selectedIds: [...snap.selectedIds],
+    draft: null,
+    dimensionEdit: null,
+  }
+  updateHistoryFlags()
+}
+
+function notify() {
+  listeners.forEach((l) => l())
+}
+
+function commit(mutator: () => void) {
+  mutator()
+  pushHistoryAfter()
+  notify()
+}
+
+export function subscribe(listener: Listener): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function getState(): EditorState {
+  return state
+}
+
+export function setTool(tool: Tool) {
+  state = { ...state, tool, selectedIds: [], draft: null, dimensionEdit: null }
+  notify()
+}
+
+export function setFontSize(size: number) {
+  state = { ...state, fontSize: size }
+  notify()
+}
+
+export function setCanvasSize(size: CanvasSizeId) {
+  commit(() => {
+    state = { ...state, canvasSize: size, selectedIds: [] }
+  })
+}
+
+export function rotatePage(deltaDeg: 90 | -90) {
+  commit(() => {
+    const objects = transformSceneForPageRotation(
+      state.scene.objects,
+      state.canvasSize,
+      state.pageRotation,
+      deltaDeg,
+    )
+    state = {
+      ...state,
+      pageRotation: (((state.pageRotation + deltaDeg) % 360) + 360) % 360 as PageRotation,
+      scene: { objects },
+      selectedIds: [],
+    }
+  })
+}
+
+export function rotateSelection(deltaDeg: number) {
+  if (state.selectedIds.length === 0 || deltaDeg === 0) return
+  commit(() => {
+    const bounds = getSelectionBounds()
+    if (!bounds) return
+    const pivot = {
+      x: (bounds.minX + bounds.maxX) / 2,
+      y: (bounds.minY + bounds.maxY) / 2,
+    }
+    const selected = new Set(state.selectedIds)
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!selected.has(obj.id)) return obj
+          return { ...obj, ...applyRotationDelta(obj, pivot, deltaDeg) } as Drawable
+        }),
+      },
+    }
+  })
+}
+
+export function selectObject(id: string | null, additive = false) {
+  if (!id) {
+    state = { ...state, selectedIds: [] }
+  } else if (additive) {
+    const exists = state.selectedIds.includes(id)
+    state = {
+      ...state,
+      selectedIds: exists
+        ? state.selectedIds.filter((x) => x !== id)
+        : [...state.selectedIds, id],
+    }
+  } else {
+    state = { ...state, selectedIds: [id] }
+  }
+  notify()
+}
+
+export function selectObjects(ids: string[]) {
+  state = { ...state, selectedIds: ids }
+  notify()
+}
+
+export function addObject(object: NewDrawable & { stroke?: Drawable['stroke'] }) {
+  commit(() => {
+    const drawable: Drawable = {
+      ...object,
+      id: uuid(),
+      stroke: object.stroke ?? DEFAULT_STROKE,
+    } as Drawable
+
+    state = {
+      ...state,
+      scene: { objects: [...state.scene.objects, drawable] },
+      selectedIds: [drawable.id],
+      dimensionEdit: null,
+    }
+  })
+  return state.selectedIds[0]
+}
+
+export function updateObject(id: string, updates: Partial<Drawable>) {
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) =>
+          obj.id === id ? ({ ...obj, ...updates } as Drawable) : obj,
+        ),
+      },
+    }
+  })
+}
+
+export function updateTextContent(id: string, content: string) {
+  const obj = state.scene.objects.find((o) => o.id === id)
+  if (!obj || obj.type !== 'text') return
+  const paths = textToPaths(content, obj.fontSize)
+  updateObject(id, { content, paths })
+}
+
+export function beginGesture() {
+  if (!gestureSaved) {
+    gestureBaseline = snapshot()
+    gestureSaved = true
+  }
+}
+
+export function endGesture() {
+  if (!gestureSaved) return
+  gestureSaved = false
+  const current = snapshot()
+  if (gestureBaseline && JSON.stringify(gestureBaseline) !== JSON.stringify(current)) {
+    pushHistoryAfter()
+  }
+  gestureBaseline = null
+}
+
+/** Save a discrete edit (inline dimension submit) as one history step. */
+export function commitGesture() {
+  pushHistoryAfter()
+}
+
+export function updateObjectLive(id: string, updates: Partial<Drawable>) {
+  state = {
+    ...state,
+    scene: {
+      objects: state.scene.objects.map((obj) =>
+        obj.id === id ? ({ ...obj, ...updates } as Drawable) : obj,
+      ),
+    },
+  }
+  notify()
+}
+
+export function updateObjects(updater: (obj: Drawable) => Drawable) {
+  commit(() => {
+    const selected = new Set(state.selectedIds)
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) =>
+          selected.has(obj.id) ? updater(obj) : obj,
+        ),
+      },
+    }
+  })
+}
+
+export function applyTranslateSelection(dx: number, dy: number) {
+  if (dx === 0 && dy === 0) return
+  const selected = new Set(state.selectedIds)
+  state = {
+    ...state,
+    scene: {
+      objects: state.scene.objects.map((obj) =>
+        selected.has(obj.id) ? translateObject(obj, dx, dy) : obj,
+      ),
+    },
+  }
+  notify()
+}
+
+export function applyTranslateFromSnapshot(snapshot: Drawable[], dx: number, dy: number) {
+  if (dx === 0 && dy === 0) return
+  const selected = new Set(state.selectedIds)
+  const snapMap = new Map(snapshot.map((o) => [o.id, o]))
+  state = {
+    ...state,
+    scene: {
+      objects: state.scene.objects.map((obj) => {
+        if (!selected.has(obj.id)) return obj
+        const original = snapMap.get(obj.id)
+        return original ? translateObject(original, dx, dy) : obj
+      }),
+    },
+  }
+  notify()
+}
+
+export function applyTransformSelection(
+  center: Point,
+  rotationDeg: number,
+  scaleX: number,
+  scaleY: number,
+) {
+  if (rotationDeg === 0 && scaleX === 1 && scaleY === 1) return
+  const selected = new Set(state.selectedIds)
+  state = {
+    ...state,
+    scene: {
+      objects: state.scene.objects.map((obj) =>
+        selected.has(obj.id) ? transformObject(obj, center, rotationDeg, scaleX, scaleY) : obj,
+      ),
+    },
+  }
+  notify()
+}
+
+export function removeSelected() {
+  if (state.selectedIds.length === 0) return
+  commit(() => {
+    const remove = new Set(state.selectedIds)
+    state = {
+      ...state,
+      scene: { objects: state.scene.objects.filter((obj) => !remove.has(obj.id)) },
+      selectedIds: [],
+    }
+  })
+}
+
+export function clearScene() {
+  commit(() => {
+    state = { ...state, scene: { objects: [] }, selectedIds: [], dimensionEdit: null }
+  })
+}
+
+export function loadProject(
+  scene: Scene,
+  canvasSize: CanvasSizeId,
+  pageRotation: PageRotation = 0,
+) {
+  commit(() => {
+    state = {
+      ...state,
+      scene: structuredClone(scene),
+      canvasSize,
+      pageRotation,
+      selectedIds: [],
+      dimensionEdit: null,
+    }
+  })
+}
+
+export function setDraft(shape: DraftShape | null) {
+  state = { ...state, draft: shape }
+  notify()
+}
+
+export function setDimensionEdit(edit: DimensionEdit | null) {
+  state = { ...state, dimensionEdit: edit, draft: null }
+  notify()
+}
+
+export function updateDimensionEdit(edit: DimensionEdit) {
+  state = { ...state, dimensionEdit: edit }
+  notify()
+}
+
+export function cancelDimensionEdit() {
+  if (!state.dimensionEdit) {
+    state = { ...state, tool: 'select', draft: null }
+    notify()
+    return
+  }
+  commitDimensionEdit()
+  state = { ...state, tool: 'select' }
+  notify()
+}
+
+export function commitDimensionEdit() {
+  const edit = state.dimensionEdit
+  if (!edit) return
+
+  commit(() => {
+    let drawable: Drawable | null = null
+
+    switch (edit.type) {
+      case 'line':
+        if (distance(edit.start, edit.end) > 0.5) {
+          drawable = { type: 'line', start: edit.start, end: edit.end, id: uuid(), stroke: DEFAULT_STROKE }
+        }
+        break
+      case 'circle':
+        if (edit.radius > 0.5) {
+          drawable = { type: 'circle', center: edit.center, radius: edit.radius, id: uuid(), stroke: DEFAULT_STROKE }
+        }
+        break
+      case 'rectangle': {
+        const rect = normalizeRectangle(edit.corner1, edit.corner2)
+        if (rect.width > 0.5 && rect.height > 0.5) {
+          drawable = { type: 'rectangle', ...rect, rotation: 0, id: uuid(), stroke: DEFAULT_STROKE }
+        }
+        break
+      }
+    }
+
+    if (drawable) {
+      state = {
+        ...state,
+        scene: { objects: [...state.scene.objects, drawable] },
+        selectedIds: [drawable.id],
+        dimensionEdit: null,
+      }
+    } else {
+      state = { ...state, dimensionEdit: null }
+    }
+  })
+}
+
+function distance(a: Point, b: Point) {
+  return Math.hypot(b.x - a.x, b.y - a.y)
+}
+
+export function undo() {
+  if (historyIndex <= 0) return
+  historyIndex--
+  restoreSnapshot(history[historyIndex])
+  notify()
+}
+
+export function redo() {
+  if (historyIndex >= history.length - 1) return
+  historyIndex++
+  restoreSnapshot(history[historyIndex])
+  notify()
+}
+
+export function getSelectionBounds() {
+  const bounds = state.selectedIds
+    .map((id) => state.scene.objects.find((o) => o.id === id))
+    .filter((o): o is Drawable => !!o)
+    .map(getObjectBounds)
+    .filter((b): b is NonNullable<typeof b> => !!b)
+
+  if (bounds.length === 0) return null
+
+  return bounds.reduce(
+    (acc, b) => ({
+      minX: Math.min(acc.minX, b.minX),
+      minY: Math.min(acc.minY, b.minY),
+      maxX: Math.max(acc.maxX, b.maxX),
+      maxY: Math.max(acc.maxY, b.maxY),
+    }),
+    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
+  )
+}
+
+export function getSelectedObject(): Drawable | null {
+  if (state.selectedIds.length !== 1) return null
+  return state.scene.objects.find((o) => o.id === state.selectedIds[0]) ?? null
+}
+
+history = [snapshot()]
+historyIndex = 0
+updateHistoryFlags()

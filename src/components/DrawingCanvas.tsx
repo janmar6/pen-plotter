@@ -1,0 +1,735 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Group, Layer, Line, Rect, Stage, Transformer } from 'react-konva'
+import type Konva from 'konva'
+import { getPaperDimensions } from '@/core/canvas-sizes'
+import {
+  boundsIntersect,
+  distance,
+  getObjectBounds,
+  getShapeNodePosition,
+  rectFromPoints,
+  rectangleFromNodeTransform,
+  snapLineEnd,
+  snapRotation,
+  textFromNodeLocalTransform,
+} from '@/core/geometry'
+import type { Drawable, Point, Rectangle } from '@/core/scene-model'
+import { useEditorStore } from '@/hooks/useEditorStore'
+import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
+import {
+  addObject,
+  applyTransformSelection,
+  applyTranslateFromSnapshot,
+  beginGesture,
+  commitDimensionEdit,
+  endGesture,
+  selectObject,
+  selectObjects,
+  setDimensionEdit,
+  setDraft,
+  setTool,
+  updateObjectLive,
+  type DraftShape,
+} from '@/store/editor-store'
+import { PIXELS_PER_MM } from './canvas-utils'
+import { DimensionOverlay } from './DimensionOverlay'
+import { DraftShapePreview } from './DraftShape'
+import { DrawableShape } from './DrawableShape'
+import { InlineCircleDimension } from './InlineCircleDimension'
+import { InlineLineDimension } from './InlineLineDimension'
+import { InlineRectangleDimension } from './InlineRectangleDimension'
+import { RotationHandle } from './RotationHandle'
+import { ShapeHandles } from './ShapeHandles'
+
+type Props = {
+  onTextClick: (position: Point) => void
+  onTextEdit: (id: string, position: Point, content: string, fontSize: number) => void
+}
+
+function usesTransformer(object: Drawable | null): boolean {
+  return object?.type === 'text' || object?.type === 'polyline' || object?.type === 'rectangle'
+}
+
+function usesEndpointHandles(object: Drawable | null): boolean {
+  return object?.type === 'line' || object?.type === 'circle'
+}
+
+function isPaperBackground(target: Konva.Node): boolean {
+  const name = target.name()
+  return name === 'paper' || name === 'grid'
+}
+
+export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
+  const { scene, tool, selectedIds, draft, dimensionEdit, canvasSize, pageRotation } = useEditorStore()
+  const paper = getPaperDimensions(canvasSize, pageRotation)
+  const paperW = paper.widthMm * PIXELS_PER_MM
+  const paperH = paper.heightMm * PIXELS_PER_MM
+
+  const [isDrawing, setIsDrawing] = useState(false)
+  const [marquee, setMarquee] = useState<{ start: Point; end: Point } | null>(null)
+  const [ctrlHeld, setCtrlHeld] = useState(false)
+  const [spaceHeld, setSpaceHeld] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 60, y: 60 })
+  const [isPanning, setIsPanning] = useState(false)
+  const [containerRect, setContainerRect] = useState<DOMRect | null>(null)
+  const [viewportSize, setViewportSize] = useState({ w: 800, h: 600 })
+  const [transformingId, setTransformingId] = useState<string | null>(null)
+  const [transformPreview, setTransformPreview] = useState<Rectangle | null>(null)
+
+  const containerRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<Konva.Stage>(null)
+  const cameraRef = useRef<Konva.Group>(null)
+  const transformerRef = useRef<Konva.Transformer>(null)
+  const shapeRefs = useRef<Map<string, Konva.Group>>(new Map())
+  const dragSnapshot = useRef<Drawable[]>([])
+  const dragNodeStart = useRef<Map<string, Point>>(new Map())
+  const transformSnapshot = useRef<{
+    center: Point
+    rotation: number
+    scaleX: number
+    scaleY: number
+    rectBase?: Pick<Rectangle, 'x' | 'y' | 'width' | 'height' | 'rotation'>
+  } | null>(null)
+  const panStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 })
+  const transformNodeStart = useRef<{ x: number; y: number; rotation: number } | null>(null)
+
+  const selectedObject = selectedIds.length === 1
+    ? scene.objects.find((o) => o.id === selectedIds[0]) ?? null
+    : null
+
+  useKeyboardShortcuts()
+
+  useLayoutEffect(() => {
+    if (!transformingId || !transformNodeStart.current) return
+    const node = shapeRefs.current.get(transformingId)
+    if (!node) return
+    const { x, y, rotation } = transformNodeStart.current
+    node.position({ x, y })
+    node.rotation(rotation)
+  }, [transformingId])
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+
+    const update = () => {
+      setViewportSize({ w: el.clientWidth, h: el.clientHeight })
+      setContainerRect(el.getBoundingClientRect())
+    }
+    update()
+
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    window.addEventListener('scroll', update, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('scroll', update, true)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        const tag = (e.target as HTMLElement).tagName
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault()
+          setIsDrawing(false)
+          setMarquee(null)
+          setTool('select')
+        }
+      }
+      if (e.key === 'Control' || e.key === 'Meta') setCtrlHeld(true)
+      if (e.key === ' ' && !(e.target as HTMLElement).closest('input,textarea')) {
+        e.preventDefault()
+        setSpaceHeld(true)
+      }
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Meta') setCtrlHeld(false)
+      if (e.key === ' ') setSpaceHeld(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+    }
+  }, [])
+
+  useEffect(() => {
+    const tr = transformerRef.current
+    if (!tr) return
+
+    if (tool !== 'select' || selectedIds.length !== 1 || !usesTransformer(selectedObject)) {
+      tr.nodes([])
+      tr.getLayer()?.batchDraw()
+      return
+    }
+
+    const node = shapeRefs.current.get(selectedIds[0])
+    if (node) {
+      tr.nodes([node])
+      tr.getLayer()?.batchDraw()
+    }
+  }, [selectedIds, tool, scene.objects, selectedObject, ctrlHeld])
+
+  const getPointerPosMm = useCallback((stage: Konva.Stage): Point => {
+    const pos = stage.getPointerPosition()
+    if (!pos) return { x: 0, y: 0 }
+    const camera = cameraRef.current
+    if (!camera) return { x: 0, y: 0 }
+    const local = camera.getAbsoluteTransform().copy().invert().point(pos)
+    return { x: local.x / PIXELS_PER_MM, y: local.y / PIXELS_PER_MM }
+  }, [])
+
+  const syncNodePositions = useCallback(() => {
+    selectedIds.forEach((id) => {
+      const obj = scene.objects.find((o) => o.id === id)
+      const node = shapeRefs.current.get(id)
+      if (obj && node) {
+        const pos = getShapeNodePosition(obj)
+        node.position(pos)
+        if (obj.type === 'rectangle') {
+          node.rotation(obj.rotation)
+        } else if (obj.type === 'text') {
+          node.rotation(0)
+        }
+      }
+    })
+  }, [selectedIds, scene.objects])
+
+  const startDimensionEdit = useCallback((shape: DraftShape) => {
+    switch (shape.type) {
+      case 'line':
+        if (distance(shape.start, shape.end) > 0.5) {
+          setDimensionEdit({ type: 'line', start: shape.start, end: shape.end })
+        }
+        break
+      case 'circle':
+        if (shape.radius > 0.5) {
+          setDimensionEdit({ type: 'circle', center: shape.center, radius: shape.radius })
+        }
+        break
+      case 'rectangle': {
+        const w = Math.abs(shape.corner2.x - shape.corner1.x)
+        const h = Math.abs(shape.corner2.y - shape.corner1.y)
+        if (w > 0.5 && h > 0.5) {
+          setDimensionEdit({ type: 'rectangle', corner1: shape.corner1, corner2: shape.corner2 })
+        }
+        break
+      }
+    }
+    setDraft(null)
+  }, [])
+
+  const selectInMarquee = useCallback(
+    (start: Point, end: Point, additive: boolean) => {
+      const rect = rectFromPoints(start, end)
+      const ids = scene.objects
+        .filter((obj) => {
+          const bounds = getObjectBounds(obj)
+          return bounds && boundsIntersect(bounds, rect)
+        })
+        .map((obj) => obj.id)
+
+      if (additive) {
+        selectObjects([...new Set([...selectedIds, ...ids])])
+      } else {
+        selectObjects(ids)
+      }
+    },
+    [scene.objects, selectedIds],
+  )
+
+  const handleWheel = useCallback((e: Konva.KonvaEventObject<WheelEvent>) => {
+    e.evt.preventDefault()
+    const stage = stageRef.current
+    if (!stage) return
+
+    const pointer = stage.getPointerPosition()
+    if (!pointer) return
+
+    const scaleBy = 1.08
+    const newZoom = e.evt.deltaY < 0 ? zoom * scaleBy : zoom / scaleBy
+    const clamped = Math.min(4, Math.max(0.25, newZoom))
+
+    const mousePointTo = {
+      x: (pointer.x - pan.x) / zoom,
+      y: (pointer.y - pan.y) / zoom,
+    }
+
+    setZoom(clamped)
+    setPan({
+      x: pointer.x - mousePointTo.x * clamped,
+      y: pointer.y - mousePointTo.y * clamped,
+    })
+  }, [zoom, pan])
+
+  const handleBackgroundMouseDown = useCallback(
+    (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+      const stage = stageRef.current
+      if (!stage) return
+
+      if (dimensionEdit) {
+        commitDimensionEdit()
+        return
+      }
+
+      if (spaceHeld || (e.evt instanceof MouseEvent && e.evt.button === 1)) {
+        setIsPanning(true)
+        if (e.evt instanceof MouseEvent) {
+          panStart.current = { x: e.evt.clientX, y: e.evt.clientY, panX: pan.x, panY: pan.y }
+        }
+        return
+      }
+
+      const pos = getPointerPosMm(stage)
+
+      if (tool === 'select') {
+        const additive = e.evt.shiftKey || e.evt.ctrlKey || e.evt.metaKey
+        if (!additive) selectObject(null)
+        setMarquee({ start: pos, end: pos })
+        return
+      }
+
+      if (tool === 'text') {
+        onTextClick(pos)
+        return
+      }
+
+      setIsDrawing(true)
+
+      if (tool === 'line') {
+        setDraft({ type: 'line', start: pos, end: pos })
+      } else if (tool === 'circle') {
+        setDraft({ type: 'circle', center: pos, radius: 0 })
+      } else if (tool === 'rectangle') {
+        setDraft({ type: 'rectangle', corner1: pos, corner2: pos })
+      } else if (tool === 'freehand') {
+        setDraft({ type: 'freehand', points: [pos] })
+      }
+    },
+    [tool, onTextClick, dimensionEdit, spaceHeld, pan, getPointerPosMm],
+  )
+
+  const handleMouseMove = useCallback(
+    (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+      if (isPanning && e.evt instanceof MouseEvent) {
+        setPan({
+          x: panStart.current.panX + (e.evt.clientX - panStart.current.x),
+          y: panStart.current.panY + (e.evt.clientY - panStart.current.y),
+        })
+        return
+      }
+
+      const stage = stageRef.current
+      if (!stage) return
+
+      const pos = getPointerPosMm(stage)
+
+      if (marquee) {
+        setMarquee({ ...marquee, end: pos })
+        return
+      }
+
+      if (!isDrawing || !draft) return
+
+      if (draft.type === 'line') {
+        setDraft({ ...draft, end: snapLineEnd(draft.start, pos, ctrlHeld) })
+      } else if (draft.type === 'circle') {
+        setDraft({ ...draft, radius: distance(draft.center, pos) })
+      } else if (draft.type === 'rectangle') {
+        setDraft({ ...draft, corner2: pos })
+      } else if (draft.type === 'freehand') {
+        setDraft({ ...draft, points: [...draft.points, pos] })
+      }
+    },
+    [isDrawing, draft, marquee, ctrlHeld, isPanning, getPointerPosMm],
+  )
+
+  const handleMouseUp = useCallback(
+    (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+      if (isPanning) {
+        setIsPanning(false)
+        return
+      }
+
+      if (marquee) {
+        const { start, end } = marquee
+        if (distance(start, end) > 1) {
+          selectInMarquee(start, end, e.evt.shiftKey || e.evt.ctrlKey || e.evt.metaKey)
+        }
+        setMarquee(null)
+        return
+      }
+
+      if (!isDrawing) return
+      setIsDrawing(false)
+
+      if (!draft) return
+
+      if (draft.type === 'freehand') {
+        if (draft.points.length >= 2) {
+          addObject({ type: 'polyline', points: draft.points })
+        }
+        setDraft(null)
+      } else {
+        startDimensionEdit(draft)
+      }
+    },
+    [isDrawing, draft, marquee, selectInMarquee, isPanning, startDimensionEdit],
+  )
+
+  const handleDragStart = useCallback(() => {
+    beginGesture()
+    dragSnapshot.current = scene.objects
+      .filter((o) => selectedIds.includes(o.id))
+      .map((o) => structuredClone(o))
+    dragNodeStart.current = new Map()
+    selectedIds.forEach((id) => {
+      const node = shapeRefs.current.get(id)
+      if (node) {
+        dragNodeStart.current.set(id, { x: node.x(), y: node.y() })
+      }
+    })
+    syncNodePositions()
+  }, [scene.objects, selectedIds, syncNodePositions])
+
+  const handleDragMove = useCallback(
+    (id: string) => {
+      const node = shapeRefs.current.get(id)
+      const start = dragNodeStart.current.get(id)
+      if (!node || !start) return
+      const dx = node.x() - start.x
+      const dy = node.y() - start.y
+      applyTranslateFromSnapshot(dragSnapshot.current, dx, dy)
+      syncNodePositions()
+    },
+    [syncNodePositions],
+  )
+
+  const handleDragEnd = useCallback(() => {
+    syncNodePositions()
+    endGesture()
+  }, [syncNodePositions])
+
+  const handleTransformStart = useCallback(() => {
+    beginGesture()
+    const node = shapeRefs.current.get(selectedIds[0])
+    const obj = selectedObject
+    if (!node || !obj) return
+
+    if (obj.type === 'rectangle') {
+      node.position({ x: obj.x + obj.width / 2, y: obj.y + obj.height / 2 })
+      node.rotation(obj.rotation)
+    } else if (obj.type === 'text') {
+      node.position({ x: obj.position.x, y: obj.position.y })
+      node.rotation(0)
+    }
+
+    transformNodeStart.current = { x: node.x(), y: node.y(), rotation: node.rotation() }
+    setTransformPreview(null)
+    setTransformingId(obj.id)
+
+    transformSnapshot.current = {
+      center: { x: 0, y: 0 },
+      rotation: node.rotation(),
+      scaleX: node.scaleX(),
+      scaleY: node.scaleY(),
+      rectBase:
+        obj.type === 'rectangle'
+          ? {
+              x: obj.x,
+              y: obj.y,
+              width: Math.abs(obj.width),
+              height: Math.abs(obj.height),
+              rotation: obj.rotation,
+            }
+          : undefined,
+    }
+  }, [selectedIds, selectedObject])
+
+  const handleTransform = useCallback(() => {
+    const node = shapeRefs.current.get(selectedIds[0])
+    const snap = transformSnapshot.current
+    if (!node || !snap || !selectedObject) return
+
+    if (selectedObject.type === 'rectangle' && snap.rectBase) {
+      const scaleX = node.scaleX() / snap.scaleX
+      const scaleY = node.scaleY() / snap.scaleY
+      const rotDelta = node.rotation() - snap.rotation
+      const isResizing = Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001
+      const next = rectangleFromNodeTransform(
+        snap.rectBase,
+        node.x(),
+        node.y(),
+        scaleX,
+        scaleY,
+        rotDelta,
+        { snapAspect: ctrlHeld && isResizing, snapRotation: ctrlHeld },
+      )
+      if (next) {
+        if (ctrlHeld) {
+          node.rotation(snap.rotation + (next.rotation - snap.rectBase.rotation))
+        }
+        setTransformPreview({ ...selectedObject, ...next })
+      }
+      return
+    }
+
+    if (ctrlHeld && selectedObject.type === 'text') {
+      node.rotation(snapRotation(node.rotation()))
+    }
+  }, [ctrlHeld, selectedIds, selectedObject])
+
+  const handleTransformEnd = useCallback(() => {
+    const node = shapeRefs.current.get(selectedIds[0])
+    const snap = transformSnapshot.current
+    if (!node || !snap || !selectedObject) return
+
+    const scaleX = node.scaleX() / snap.scaleX
+    const scaleY = node.scaleY() / snap.scaleY
+    const rotation = node.rotation() - snap.rotation
+    const origin = { x: node.x() + node.offsetX(), y: node.y() + node.offsetY() }
+
+    if (selectedObject.type === 'text') {
+      if (ctrlHeld && Math.abs(rotation) > 0.01) {
+        node.rotation(snap.rotation + snapRotation(rotation))
+      }
+      const baked = textFromNodeLocalTransform(
+        selectedObject.paths,
+        selectedObject.fontSize,
+        node.getTransform(),
+      )
+      node.rotation(0)
+      node.scaleX(1)
+      node.scaleY(1)
+      node.offsetX(0)
+      node.offsetY(0)
+      updateObjectLive(selectedObject.id, baked)
+      node.position({ x: baked.position.x, y: baked.position.y })
+    } else {
+      node.rotation(0)
+      node.scaleX(1)
+      node.scaleY(1)
+      node.offsetX(0)
+      node.offsetY(0)
+
+      if (selectedObject.type === 'rectangle' && snap.rectBase) {
+        const isResizing = Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001
+        const next = rectangleFromNodeTransform(
+          snap.rectBase,
+          node.x(),
+          node.y(),
+          scaleX,
+          scaleY,
+          rotation,
+          { snapAspect: ctrlHeld && isResizing, snapRotation: ctrlHeld },
+        )
+        if (next) {
+          updateObjectLive(selectedObject.id, next)
+        }
+        node.position({ x: node.x(), y: node.y() })
+      } else {
+        node.position({ x: 0, y: 0 })
+        let rot = rotation
+        if (ctrlHeld) rot = snapRotation(rot)
+        if (rot !== 0 || scaleX !== 1 || scaleY !== 1) {
+          applyTransformSelection(origin, rot, scaleX, scaleY)
+        }
+      }
+    }
+
+    transformSnapshot.current = null
+    transformNodeStart.current = null
+    setTransformingId(null)
+    setTransformPreview(null)
+    syncNodePositions()
+    endGesture()
+  }, [selectedIds, selectedObject, ctrlHeld, syncNodePositions])
+
+  const registerRef = useCallback((id: string, node: Konva.Group | null) => {
+    if (node) shapeRefs.current.set(id, node)
+    else shapeRefs.current.delete(id)
+  }, [])
+
+  const marqueeRect = marquee ? rectFromPoints(marquee.start, marquee.end) : null
+  const cursor = spaceHeld || isPanning ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
+
+  return (
+    <div
+      ref={containerRef}
+      className="canvas-viewport"
+      tabIndex={0}
+      onMouseDown={() => containerRef.current?.focus({ preventScroll: true })}
+    >
+      <Stage
+        ref={stageRef}
+        width={viewportSize.w}
+        height={viewportSize.h}
+        onWheel={handleWheel}
+        onMouseDown={(e) => {
+          if (e.target === stageRef.current || isPaperBackground(e.target)) {
+            handleBackgroundMouseDown(e)
+          }
+        }}
+        onMousemove={handleMouseMove}
+        onMouseup={handleMouseUp}
+        onMouseLeave={(e) => handleMouseUp(e)}
+        style={{ background: '#cbd5e1', cursor }}
+      >
+        <Layer>
+          <Group ref={cameraRef} x={pan.x} y={pan.y} scaleX={zoom} scaleY={zoom}>
+            <Rect
+              name="paper"
+              x={0}
+              y={0}
+              width={paperW}
+              height={paperH}
+              fill="#ffffff"
+              shadowColor="#000"
+              shadowBlur={12}
+              shadowOpacity={0.12}
+              onMouseDown={handleBackgroundMouseDown}
+            />
+
+            <Group name="grid" listening={false}>
+              <Line
+                points={[0, 0, paperW, 0, paperW, paperH, 0, paperH]}
+                closed
+                stroke="#e2e8f0"
+                strokeWidth={1}
+              />
+              {Array.from({ length: Math.floor(paper.widthMm / 10) + 1 }, (_, i) => (
+                <Line
+                  key={`v-${i}`}
+                  points={[i * 10 * PIXELS_PER_MM, 0, i * 10 * PIXELS_PER_MM, paperH]}
+                  stroke="#f1f5f9"
+                  strokeWidth={1}
+                />
+              ))}
+              {Array.from({ length: Math.floor(paper.heightMm / 10) + 1 }, (_, i) => (
+                <Line
+                  key={`h-${i}`}
+                  points={[0, i * 10 * PIXELS_PER_MM, paperW, i * 10 * PIXELS_PER_MM]}
+                  stroke="#f1f5f9"
+                  strokeWidth={1}
+                />
+              ))}
+            </Group>
+
+            <Group x={0} y={0} scaleX={PIXELS_PER_MM} scaleY={PIXELS_PER_MM}>
+              {scene.objects.map((obj: Drawable) => (
+                <DrawableShape
+                  key={obj.id}
+                  ref={(node) => registerRef(obj.id, node)}
+                  object={obj}
+                  selected={selectedIds.includes(obj.id)}
+                  interactive={tool === 'select'}
+                  isTransforming={transformingId === obj.id}
+                  draggable={tool === 'select' && selectedIds.includes(obj.id) && !dimensionEdit}
+                  onSelect={selectObject}
+                  onTextEdit={onTextEdit}
+                  onDragStart={handleDragStart}
+                  onDragMove={handleDragMove}
+                  onDragEnd={handleDragEnd}
+                />
+              ))}
+
+              {selectedIds.length === 1 && tool === 'select' && selectedObject && !dimensionEdit && usesEndpointHandles(selectedObject) && (
+                <ShapeHandles object={selectedObject} ctrlHeld={ctrlHeld} />
+              )}
+
+              <DraftShapePreview draft={draft} dimensionEdit={dimensionEdit} />
+
+              {marqueeRect && (
+                <Rect
+                  x={marqueeRect.minX}
+                  y={marqueeRect.minY}
+                  width={marqueeRect.maxX - marqueeRect.minX}
+                  height={marqueeRect.maxY - marqueeRect.minY}
+                  fill="rgba(37, 99, 235, 0.08)"
+                  stroke="#2563eb"
+                  strokeWidth={0.3}
+                  listening={false}
+                />
+              )}
+
+              <Transformer
+                ref={transformerRef}
+                rotateEnabled={false}
+                keepRatio={ctrlHeld || selectedObject?.type === 'text'}
+                enabledAnchors={
+                  selectedObject?.type === 'text'
+                    ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
+                    : ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'middle-left', 'middle-right', 'top-center', 'bottom-center']
+                }
+                boundBoxFunc={(oldBox, newBox) => {
+                  if (Math.abs(newBox.width) < 2 || Math.abs(newBox.height) < 2) return oldBox
+                  return newBox
+                }}
+                onTransformStart={handleTransformStart}
+                onTransform={handleTransform}
+                onTransformEnd={handleTransformEnd}
+              />
+            </Group>
+          </Group>
+        </Layer>
+      </Stage>
+
+      {dimensionEdit && containerRect && (
+        <DimensionOverlay
+          edit={dimensionEdit}
+          zoom={zoom}
+          pan={pan}
+          containerRect={containerRect}
+        />
+      )}
+
+      {containerRect && tool === 'select' && !dimensionEdit && selectedObject && (
+        <>
+          {usesTransformer(selectedObject) && (
+            <RotationHandle
+              object={transformPreview ?? selectedObject}
+              zoom={zoom}
+              pan={pan}
+              containerRect={containerRect}
+              ctrlHeld={ctrlHeld}
+            />
+          )}
+          {selectedObject.type === 'line' && (
+            <InlineLineDimension
+              line={selectedObject}
+              zoom={zoom}
+              pan={pan}
+              containerRect={containerRect}
+            />
+          )}
+          {selectedObject.type === 'circle' && (
+            <InlineCircleDimension
+              circle={selectedObject}
+              zoom={zoom}
+              pan={pan}
+              containerRect={containerRect}
+            />
+          )}
+          {selectedObject.type === 'rectangle' && (
+            <InlineRectangleDimension
+              rectangle={transformPreview ?? selectedObject}
+              zoom={zoom}
+              pan={pan}
+              containerRect={containerRect}
+            />
+          )}
+        </>
+      )}
+
+      <span className="canvas-label">
+        {paper.label} ({paper.widthMm} × {paper.heightMm} mm) · {Math.round(zoom * 100)}%
+        {spaceHeld ? ' · Pan' : ''}
+        {ctrlHeld ? ' · Ctrl: snap' : ''}
+      </span>
+    </div>
+  )
+}

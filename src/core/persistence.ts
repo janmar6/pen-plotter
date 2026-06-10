@@ -1,0 +1,105 @@
+import type { CanvasSizeId, PageRotation } from './canvas-sizes'
+import { CANVAS_SIZES, DEFAULT_CANVAS_SIZE, pageRotationFromLegacy } from './canvas-sizes'
+import type { Drawable, ProjectFile, Scene } from './scene-model'
+
+export function serializeProject(
+  scene: Scene,
+  canvasSize: CanvasSizeId,
+  pageRotation: PageRotation,
+): string {
+  const file: ProjectFile = {
+    version: 1,
+    canvasSize,
+    pageRotation,
+    objects: scene.objects,
+  }
+  return JSON.stringify(file, null, 2)
+}
+
+export function deserializeProject(
+  json: string,
+): { scene: Scene; canvasSize: CanvasSizeId; pageRotation: PageRotation } | null {
+  try {
+    const data = JSON.parse(json) as Partial<ProjectFile>
+    if (!data || data.version !== 1 || !Array.isArray(data.objects)) return null
+
+    const canvasSize =
+      data.canvasSize && data.canvasSize in CANVAS_SIZES ? data.canvasSize : DEFAULT_CANVAS_SIZE
+
+    let pageRotation: PageRotation = 0
+    if (data.pageRotation === 0 || data.pageRotation === 90 || data.pageRotation === 180 || data.pageRotation === 270) {
+      pageRotation = data.pageRotation
+    } else {
+      pageRotation = pageRotationFromLegacy(data.orientation)
+    }
+
+    const objects = data.objects.map(normalizeLoadedObject).filter(isValidDrawable)
+
+    return { scene: { objects }, canvasSize, pageRotation }
+  } catch {
+    return null
+  }
+}
+
+function normalizeLoadedObject(value: Drawable): Drawable {
+  if (value.type === 'rectangle' && typeof value.rotation !== 'number') {
+    return { ...value, rotation: 0 }
+  }
+  return value
+}
+
+function isValidDrawable(value: unknown): value is Drawable {
+  if (!value || typeof value !== 'object') return false
+  const obj = value as Drawable
+  if (typeof obj.id !== 'string' || !obj.stroke || obj.stroke.type !== 'solid') return false
+
+  switch (obj.type) {
+    case 'line':
+      return isPoint(obj.start) && isPoint(obj.end)
+    case 'polyline':
+      return Array.isArray(obj.points) && obj.points.every(isPoint)
+    case 'circle':
+      return isPoint(obj.center) && typeof obj.radius === 'number'
+    case 'rectangle':
+      return (
+        typeof obj.x === 'number' &&
+        typeof obj.y === 'number' &&
+        typeof obj.width === 'number' &&
+        typeof obj.height === 'number' &&
+        typeof obj.rotation === 'number'
+      )
+    case 'text':
+      return (
+        typeof obj.content === 'string' &&
+        isPoint(obj.position) &&
+        typeof obj.fontSize === 'number' &&
+        Array.isArray(obj.paths)
+      )
+    default:
+      return false
+  }
+}
+
+function isPoint(value: unknown): value is { x: number; y: number } {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    typeof (value as { x: number }).x === 'number' &&
+    typeof (value as { y: number }).y === 'number'
+  )
+}
+
+export function downloadProject(
+  scene: Scene,
+  canvasSize: CanvasSizeId,
+  pageRotation: PageRotation,
+  filename = 'plot.project.json',
+) {
+  const blob = new Blob([serializeProject(scene, canvasSize, pageRotation)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
