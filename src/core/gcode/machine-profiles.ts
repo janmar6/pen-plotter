@@ -29,9 +29,11 @@ export const NEPTUNE4_PEN: MachineProfile = {
   plotAccel: 500,
   disableHeaters: true,
   disableFans: true,
-  /** Front-left: clears top-right paper with pen mounted right/aft of nozzle. */
+  /** Top-left of printable area — head clear of top-right paper. */
   parkX: 0,
-  parkY: 0,
+  parkY: 225,
+  /** Retract head high before parking so the pen clears the paper (~10 cm). */
+  parkZ: 100,
 }
 
 /**

@@ -25,8 +25,10 @@ export type MachineProfile = {
   disableFans: boolean
   /** Nozzle park X after plot (mm). */
   parkX: number
-  /** Nozzle park Y after plot (mm) — use front/low Y to clear the paper. */
+  /** Nozzle park Y after plot (mm) — back/high Y is top of bed. */
   parkY: number
+  /** Z clearance after plot (mm) — lift head well above the paper before XY park. */
+  parkZ: number
 }
 
 export type PlotPlacement = {

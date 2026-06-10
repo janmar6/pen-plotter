@@ -49,14 +49,23 @@ function header(profile: MachineProfile, jobName: string): string[] {
 }
 
 function footer(profile: MachineProfile): string[] {
-  return [
-    '; --- plot end ---',
-    ...penUp(profile),
-    `; Park front-left — head out of the way`,
+  const lines: string[] = ['; --- plot end ---', ...penUp(profile)]
+
+  if (profile.parkZ > 0) {
+    lines.push(
+      `; Retract Z — head clear of paper`,
+      `G0 Z${fmt(profile.parkZ)} F3000`,
+    )
+  }
+
+  lines.push(
+    `; Park top-left — head out of the way`,
     `G0 X${fmt(profile.parkX)} Y${fmt(profile.parkY)} F${profile.travelFeedMmMin}`,
     ...(profile.disableHeaters ? ['M140 S0', 'M104 S0'] : []),
     ...(profile.disableFans ? ['M106 S0'] : []),
-  ]
+  )
+
+  return lines
 }
 
 export function generateKlipperGcode(
