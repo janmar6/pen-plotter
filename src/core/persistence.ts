@@ -1,5 +1,6 @@
 import type { CanvasSizeId, PageRotation } from './canvas-sizes'
 import { CANVAS_SIZES, DEFAULT_CANVAS_SIZE, pageRotationFromLegacy } from './canvas-sizes'
+import { DEFAULT_LINE_SPACING } from './scene-model'
 import type { Drawable, ProjectFile, Scene } from './scene-model'
 
 export function serializeProject(
@@ -45,6 +46,9 @@ function normalizeLoadedObject(value: Drawable): Drawable {
   if (value.type === 'rectangle' && typeof value.rotation !== 'number') {
     return { ...value, rotation: 0 }
   }
+  if (value.type === 'text' && typeof value.lineSpacing !== 'number') {
+    return { ...value, lineSpacing: DEFAULT_LINE_SPACING }
+  }
   return value
 }
 
@@ -58,6 +62,8 @@ function isValidDrawable(value: unknown): value is Drawable {
       return isPoint(obj.start) && isPoint(obj.end)
     case 'polyline':
       return Array.isArray(obj.points) && obj.points.every(isPoint)
+    case 'polygon':
+      return Array.isArray(obj.points) && obj.points.length >= 3 && obj.points.every(isPoint)
     case 'circle':
       return isPoint(obj.center) && typeof obj.radius === 'number'
     case 'rectangle':

@@ -232,6 +232,22 @@ body {
   color: #2563eb;
 }
 
+.action-btn.primary-export {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+  font-weight: 600;
+}
+
+.action-btn.primary-export:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.action-btn.primary-export:disabled {
+  background: #94a3b8;
+  border-color: #94a3b8;
+}
+
 .dimension-input {
   width: 88px;
   padding: 0.25rem 0.4rem;

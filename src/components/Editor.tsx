@@ -8,7 +8,7 @@ import { TextDialog, type TextDialogState } from './TextDialog'
 import { Toolbar } from './Toolbar'
 
 export function Editor() {
-  const { fontSize } = useEditorStore()
+  const { fontSize, lineSpacing } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
 
   const handleTextClick = useCallback((position: Point) => {
@@ -24,18 +24,19 @@ export function Editor() {
 
   const handleTextConfirmPlace = useCallback(
     (position: Point, content: string) => {
-      const paths = textToPaths(content, fontSize)
+      const paths = textToPaths(content, fontSize, lineSpacing)
       if (paths.length > 0) {
         addObject({
           type: 'text',
           content,
           position,
           fontSize,
+          lineSpacing,
           paths,
         })
       }
     },
-    [fontSize],
+    [fontSize, lineSpacing],
   )
 
   const handleTextConfirmEdit = useCallback((id: string, content: string) => {

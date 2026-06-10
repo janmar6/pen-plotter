@@ -75,6 +75,10 @@ function loadFont(): Record<number, CharacterDescriptor> {
 
 const rowmans = loadFont()
 
+/** Nominal cap height in Hershey Roman font units — same scale for every line. */
+const HERSHEY_CAP_HEIGHT = 21
+import { DEFAULT_LINE_SPACING } from '@/core/scene-model'
+
 /** Match the original hershey npm package: paths use screen Y (negated). */
 function stringToPaths(string: string): HersheyResult {
   if (!string.length) {
@@ -125,29 +129,34 @@ function lineToPaths(line: string, fontSize: number): Point[][] {
   if (!line) return []
 
   const result = stringToPaths(line)
-  const height = result.bounds.maxY - result.bounds.minY
-  const scale = height > 0 ? fontSize / height : fontSize / 21
+  const scale = fontSize / HERSHEY_CAP_HEIGHT
+  const flipY = result.bounds.maxY
 
+  // Fixed scale for consistent size; per-line maxY flip for correct orientation (Y-down paper).
   return result.paths
     .map((path) =>
       path.map(([x, y]) => ({
         x: (x - result.bounds.minX) * scale,
-        y: (result.bounds.maxY - y) * scale,
+        y: (flipY - y) * scale,
       })),
     )
     .filter((path) => path.length >= 2)
 }
 
-export function textToPaths(text: string, fontSize: number): Point[][] {
+export function textToPaths(
+  text: string,
+  fontSize: number,
+  lineSpacing = DEFAULT_LINE_SPACING,
+): Point[][] {
   if (!text) return []
 
   const lines = text.split('\n')
-  const lineHeight = fontSize * 1.25
+  const leading = fontSize * lineSpacing
   const allPaths: Point[][] = []
 
   for (let i = 0; i < lines.length; i++) {
     const linePaths = lineToPaths(lines[i], fontSize)
-    const yOffset = i * lineHeight
+    const yOffset = i * leading
     for (const path of linePaths) {
       allPaths.push(path.map((p) => ({ x: p.x, y: p.y + yOffset })))
     }
@@ -159,7 +168,6 @@ export function textToPaths(text: string, fontSize: number): Point[][] {
 export function estimateTextWidth(text: string, fontSize: number): number {
   if (!text) return 0
   const result = stringToPaths(text)
-  const height = result.bounds.maxY - result.bounds.minY
-  const scale = height > 0 ? fontSize / height : fontSize / 21
+  const scale = fontSize / HERSHEY_CAP_HEIGHT
   return (result.bounds.maxX - result.bounds.minX) * scale
 }

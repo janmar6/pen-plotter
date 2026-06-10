@@ -72,6 +72,12 @@ export function TextDialog({
           className="text-dialog-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              onCancel()
+            }
+          }}
           placeholder="Enter text…"
           rows={4}
           autoFocus

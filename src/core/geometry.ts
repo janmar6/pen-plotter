@@ -19,6 +19,14 @@ export function getShapeNodePosition(object: Drawable): Point {
   if (object.type === 'text') {
     return { x: object.position.x, y: object.position.y }
   }
+  if (object.type === 'polygon' || object.type === 'polyline') {
+    const bounds = getObjectBounds(object)
+    if (!bounds) return { x: 0, y: 0 }
+    return {
+      x: (bounds.minX + bounds.maxX) / 2,
+      y: (bounds.minY + bounds.maxY) / 2,
+    }
+  }
   return { x: 0, y: 0 }
 }
 
@@ -156,6 +164,7 @@ export function applyRotationDelta(
       }
     }
     case 'polyline':
+    case 'polygon':
       return { points: transformPoints(object.points, pivot, deltaDeg, 1, 1) }
     default:
       return {}
@@ -220,6 +229,7 @@ export function getObjectPoints(object: Drawable): Point[] {
     case 'line':
       return [object.start, object.end]
     case 'polyline':
+    case 'polygon':
       return object.points
     case 'circle':
       return [
@@ -275,6 +285,7 @@ export function translateObject(object: Drawable, dx: number, dy: number): Drawa
         end: { x: object.end.x + dx, y: object.end.y + dy },
       }
     case 'polyline':
+    case 'polygon':
       return {
         ...object,
         points: object.points.map((p) => ({ x: p.x + dx, y: p.y + dy })),
@@ -330,6 +341,7 @@ export function transformObject(
       return { ...object, start, end }
     }
     case 'polyline':
+    case 'polygon':
       return {
         ...object,
         points: transformPoints(object.points, center, rotationDeg, scaleX, scaleY),

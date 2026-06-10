@@ -9,8 +9,10 @@ import {
   transformSceneForPageRotation,
   translateObject,
 } from '@/core/geometry'
-import type { Drawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
-import { DEFAULT_STROKE } from '@/core/scene-model'
+import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
+import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
+import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
+import { DEFAULT_LINE_SPACING, DEFAULT_STROKE, isFillable } from '@/core/scene-model'
 import { textToPaths } from '@/fonts/hershey'
 
 export type DraftShape =
@@ -18,6 +20,7 @@ export type DraftShape =
   | { type: 'circle'; center: Point; radius: number }
   | { type: 'rectangle'; corner1: Point; corner2: Point }
   | { type: 'freehand'; points: Point[] }
+  | { type: 'polygon'; points: Point[]; cursor: Point }
 
 export type DimensionEdit =
   | { type: 'line'; start: Point; end: Point }
@@ -35,6 +38,10 @@ export type EditorState = {
   scene: Scene
   tool: Tool
   fontSize: number
+  lineSpacing: number
+  fillPattern: FillPatternId
+  patternSize: number
+  patternCircleSize: number
   canvasSize: CanvasSizeId
   pageRotation: PageRotation
   selectedIds: string[]
@@ -52,6 +59,10 @@ let state: EditorState = {
   scene: { objects: [] },
   tool: 'line',
   fontSize: 10,
+  lineSpacing: DEFAULT_LINE_SPACING,
+  fillPattern: 'none',
+  patternSize: DEFAULT_PATTERN_SIZE_MM,
+  patternCircleSize: DEFAULT_CIRCLE_SIZE_MM,
   canvasSize: DEFAULT_CANVAS_SIZE,
   pageRotation: 0,
   selectedIds: [],
@@ -59,6 +70,22 @@ let state: EditorState = {
   dimensionEdit: null,
   canUndo: false,
   canRedo: false,
+}
+
+function buildFill(): FillStyle | undefined {
+  if (state.fillPattern === 'none') return undefined
+  const fill: FillStyle = {
+    pattern: state.fillPattern,
+    sizeMm: state.patternSize,
+  }
+  if (state.fillPattern === 'circles') {
+    fill.circleSizeMm = state.patternCircleSize
+  }
+  return fill
+}
+
+export function getDefaultFill() {
+  return buildFill()
 }
 
 let history: Snapshot[] = []
@@ -137,6 +164,90 @@ export function setTool(tool: Tool) {
 export function setFontSize(size: number) {
   state = { ...state, fontSize: size }
   notify()
+}
+
+export function setLineSpacing(spacing: number) {
+  state = { ...state, lineSpacing: spacing }
+  notify()
+}
+
+export function setFillPattern(pattern: FillPatternId) {
+  state = { ...state, fillPattern: pattern }
+  applyFillToSelection()
+}
+
+export function setPatternSize(sizeMm: number) {
+  state = { ...state, patternSize: sizeMm }
+  const selected = new Set(state.selectedIds)
+  const ids = state.scene.objects.filter((o) => selected.has(o.id) && isFillable(o) && o.fill).map((o) => o.id)
+  if (ids.length === 0) {
+    notify()
+    return
+  }
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!ids.includes(obj.id) || !isFillable(obj) || !obj.fill) return obj
+          return { ...obj, fill: { ...obj.fill, sizeMm } }
+        }),
+      },
+    }
+  })
+}
+
+export function setPatternCircleSize(sizeMm: number) {
+  state = { ...state, patternCircleSize: sizeMm }
+  const selected = new Set(state.selectedIds)
+  const ids = state.scene.objects
+    .filter((o) => selected.has(o.id) && isFillable(o) && o.fill?.pattern === 'circles')
+    .map((o) => o.id)
+  if (ids.length === 0) {
+    notify()
+    return
+  }
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!ids.includes(obj.id) || !isFillable(obj) || obj.fill?.pattern !== 'circles') return obj
+          return { ...obj, fill: { ...obj.fill, circleSizeMm: sizeMm } }
+        }),
+      },
+    }
+  })
+}
+
+function applyFillToSelection() {
+  const selected = new Set(state.selectedIds)
+  const fillableIds = state.scene.objects.filter((o) => selected.has(o.id) && isFillable(o)).map((o) => o.id)
+  if (fillableIds.length === 0) {
+    notify()
+    return
+  }
+
+  const fill = buildFill()
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!fillableIds.includes(obj.id) || !isFillable(obj)) return obj
+          if (!fill) return { ...obj, fill: undefined }
+          return { ...obj, fill } as FillableDrawable
+        }),
+      },
+    }
+  })
+}
+
+export function updateTextLineSpacing(id: string, lineSpacing: number) {
+  const obj = state.scene.objects.find((o) => o.id === id)
+  if (!obj || obj.type !== 'text') return
+  const paths = textToPaths(obj.content, obj.fontSize, lineSpacing)
+  updateObject(id, { lineSpacing, paths })
 }
 
 export function setCanvasSize(size: CanvasSizeId) {
@@ -240,7 +351,7 @@ export function updateObject(id: string, updates: Partial<Drawable>) {
 export function updateTextContent(id: string, content: string) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(content, obj.fontSize)
+  const paths = textToPaths(content, obj.fontSize, obj.lineSpacing)
   updateObject(id, { content, paths })
 }
 
@@ -418,13 +529,27 @@ export function commitDimensionEdit() {
         break
       case 'circle':
         if (edit.radius > 0.5) {
-          drawable = { type: 'circle', center: edit.center, radius: edit.radius, id: uuid(), stroke: DEFAULT_STROKE }
+          drawable = {
+            type: 'circle',
+            center: edit.center,
+            radius: edit.radius,
+            fill: buildFill(),
+            id: uuid(),
+            stroke: DEFAULT_STROKE,
+          }
         }
         break
       case 'rectangle': {
         const rect = normalizeRectangle(edit.corner1, edit.corner2)
         if (rect.width > 0.5 && rect.height > 0.5) {
-          drawable = { type: 'rectangle', ...rect, rotation: 0, id: uuid(), stroke: DEFAULT_STROKE }
+          drawable = {
+            type: 'rectangle',
+            ...rect,
+            rotation: 0,
+            fill: buildFill(),
+            id: uuid(),
+            stroke: DEFAULT_STROKE,
+          }
         }
         break
       }

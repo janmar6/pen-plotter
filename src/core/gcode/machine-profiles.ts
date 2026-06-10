@@ -1,0 +1,46 @@
+import type { MachineProfile, PlotPlacement } from '../plot-model'
+
+/**
+ * Elegoo Neptune 4 + Klipper — pen colocated with nozzle at print height.
+ *
+ * Setup: pen mounted so a normal print (no filament) draws correctly.
+ * → Set zDrawHeight to the same Z as your slicer first layer height.
+ * → zTravelHeight is a small Z-hop between strokes (like slicer travel lift).
+ * → penOffsetX/Y stay 0 if the pen tip is on the nozzle axis.
+ */
+export const NEPTUNE4_PEN: MachineProfile = {
+  name: 'neptune4-pen',
+  // reccomended max print size is 225x225, but physical dimensions are 235x235
+  bedWidthMm: 235,
+  bedHeightMm: 235,
+  penOffsetX: 40,
+  penOffsetY: 15,
+  useServo: false,
+  servoAngleUp: 0,
+  servoAngleDown: 90,
+  /** Z-hop while moving between strokes — keep small (pen is already at print height). */
+  zPenUp: 1,
+  /** Same Z as your slicer first layer — the height that already works for drawing. */
+  zPenDown: 0.2,
+  zDwellUpMs: 50,
+  zDwellDownMs: 80,
+  travelFeedMmMin: 6000,
+  drawFeedMmMin: 1200,
+  plotAccel: 500,
+  disableHeaters: true,
+  disableFans: true,
+  /** Front-left: clears top-right paper with pen mounted right/aft of nozzle. */
+  parkX: 0,
+  parkY: 0,
+}
+
+/**
+ * Tape paper flush to the top-right bed corner (0 mm from right and back edges).
+ * Portrait A5: long edge along Y, top-right of page at (225, 225).
+ */
+export const NEPTUNE4_PEN_PLACEMENT: PlotPlacement = {
+  horizontal: 'right',
+  vertical: 'back',
+  insetX: 0,
+  insetY: 0,
+}

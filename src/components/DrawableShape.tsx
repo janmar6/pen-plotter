@@ -1,6 +1,7 @@
 import { forwardRef } from 'react'
 import { Circle, Group, Line as KonvaLine, Rect } from 'react-konva'
 import type Konva from 'konva'
+import { getShapeFillPaths, rectangleLocalFillPaths } from '@/core/fill-patterns'
 import { getObjectBounds } from '@/core/geometry'
 import type { Drawable, Point } from '@/core/scene-model'
 import { PEN_VISUAL_WIDTH } from '@/core/scene-model'
@@ -13,13 +14,14 @@ type Props = {
   isTransforming: boolean
   onSelect: (id: string, additive: boolean) => void
   onTextEdit: (id: string, position: Point, content: string, fontSize: number) => void
+  onFocusCanvas: () => void
   onDragStart: () => void
   onDragMove: (id: string) => void
   onDragEnd: () => void
 }
 
 export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableShape(
-  { object, selected, interactive, draggable, isTransforming, onSelect, onTextEdit, onDragStart, onDragMove, onDragEnd },
+  { object, selected, interactive, draggable, isTransforming, onSelect, onTextEdit, onFocusCanvas, onDragStart, onDragMove, onDragEnd },
   ref,
 ) {
   const strokeColor = selected ? '#2563eb' : '#1a1a1a'
@@ -29,7 +31,10 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
     draggable: interactive && draggable,
     listening: interactive,
     onMouseDown: interactive
-      ? (e: Konva.KonvaEventObject<MouseEvent>) => { e.cancelBubble = true }
+      ? (e: Konva.KonvaEventObject<MouseEvent>) => {
+          e.cancelBubble = true
+          onFocusCanvas()
+        }
       : undefined,
     onClick: interactive
       ? (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -60,6 +65,8 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
     listening: interactive,
   }
 
+  const worldFillPaths = 'fill' in object && object.fill ? getShapeFillPaths(object) : []
+
   switch (object.type) {
     case 'line':
       return (
@@ -87,6 +94,16 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
     case 'circle':
       return (
         <Group {...groupProps}>
+          {worldFillPaths.map((path, i) => (
+            <KonvaLine
+              key={`fill-${i}`}
+              points={path.flatMap((p) => [p.x, p.y])}
+              {...lineProps}
+              listening={false}
+              lineCap="round"
+              lineJoin="round"
+            />
+          ))}
           <Circle
             {...lineProps}
             x={object.center.x}
@@ -102,11 +119,22 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
       const cy = object.y + object.height / 2
       const w = Math.abs(object.width)
       const h = Math.abs(object.height)
+      const fillPaths = rectangleLocalFillPaths(object, worldFillPaths)
       return (
         <Group
           {...groupProps}
           {...(isTransforming ? {} : { x: cx, y: cy, rotation: object.rotation })}
         >
+          {fillPaths.map((path, i) => (
+            <KonvaLine
+              key={`fill-${i}`}
+              points={path.flatMap((p) => [p.x, p.y])}
+              {...lineProps}
+              listening={false}
+              lineCap="round"
+              lineJoin="round"
+            />
+          ))}
           <Rect
             {...lineProps}
             x={-w / 2}
@@ -114,6 +142,31 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
             width={w}
             height={h}
             fillEnabled={false}
+          />
+        </Group>
+      )
+    }
+
+    case 'polygon': {
+      const closed = [...object.points, object.points[0]]
+      return (
+        <Group {...groupProps}>
+          {worldFillPaths.map((path, i) => (
+            <KonvaLine
+              key={`fill-${i}`}
+              points={path.flatMap((p) => [p.x, p.y])}
+              {...lineProps}
+              listening={false}
+              lineCap="round"
+              lineJoin="round"
+            />
+          ))}
+          <KonvaLine
+            {...lineProps}
+            points={closed.flatMap((p) => [p.x, p.y])}
+            lineCap="round"
+            lineJoin="round"
+            closed
           />
         </Group>
       )

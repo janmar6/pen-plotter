@@ -1,0 +1,50 @@
+import type { MachineProfile, PlotMove, PlotPlan, PlotPolyline } from './plot-model'
+
+function updateBounds(
+  bounds: PlotPlan['bounds'],
+  x: number,
+  y: number,
+): PlotPlan['bounds'] {
+  return {
+    minX: Math.min(bounds.minX, x),
+    minY: Math.min(bounds.minY, y),
+    maxX: Math.max(bounds.maxX, x),
+    maxY: Math.max(bounds.maxY, y),
+  }
+}
+
+export function planStrokes(
+  polylines: PlotPolyline[],
+  profile: MachineProfile,
+  warnings: string[] = [],
+): PlotPlan {
+  const moves: PlotMove[] = []
+  let bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
+
+  for (const poly of polylines) {
+    if (poly.points.length < 2) continue
+
+    const [first, ...rest] = poly.points
+
+    moves.push({ x: first.x, y: first.y, pen: 'up', feed: profile.travelFeedMmMin })
+    bounds = updateBounds(bounds, first.x, first.y)
+
+    moves.push({ x: first.x, y: first.y, pen: 'down', feed: profile.drawFeedMmMin })
+
+    for (const p of rest) {
+      moves.push({ x: p.x, y: p.y, pen: 'down', feed: profile.drawFeedMmMin })
+      bounds = updateBounds(bounds, p.x, p.y)
+    }
+
+    if (poly.closed && rest.length > 0) {
+      moves.push({ x: first.x, y: first.y, pen: 'down', feed: profile.drawFeedMmMin })
+    }
+  }
+
+  if (moves.length === 0) {
+    bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+    warnings = [...warnings, 'No drawable paths in scene.']
+  }
+
+  return { moves, bounds, warnings }
+}

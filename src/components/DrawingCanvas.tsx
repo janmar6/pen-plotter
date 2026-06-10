@@ -15,9 +15,10 @@ import {
 } from '@/core/geometry'
 import type { Drawable, Point, Rectangle } from '@/core/scene-model'
 import { useEditorStore } from '@/hooks/useEditorStore'
-import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
+import { handleKeyboardShortcut, useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
 import {
   addObject,
+  getDefaultFill,
   applyTransformSelection,
   applyTranslateFromSnapshot,
   beginGesture,
@@ -27,7 +28,6 @@ import {
   selectObjects,
   setDimensionEdit,
   setDraft,
-  setTool,
   updateObjectLive,
   type DraftShape,
 } from '@/store/editor-store'
@@ -47,8 +47,15 @@ type Props = {
 }
 
 function usesTransformer(object: Drawable | null): boolean {
-  return object?.type === 'text' || object?.type === 'polyline' || object?.type === 'rectangle'
+  return (
+    object?.type === 'text' ||
+    object?.type === 'polyline' ||
+    object?.type === 'polygon' ||
+    object?.type === 'rectangle'
+  )
 }
+
+const POLYGON_CLOSE_MM = 3
 
 function usesEndpointHandles(object: Drawable | null): boolean {
   return object?.type === 'line' || object?.type === 'circle'
@@ -98,7 +105,16 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
     ? scene.objects.find((o) => o.id === selectedIds[0]) ?? null
     : null
 
-  useKeyboardShortcuts()
+  const focusCanvas = useCallback(() => {
+    containerRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  const handleEscapeCanvas = useCallback(() => {
+    setIsDrawing(false)
+    setMarquee(null)
+  }, [])
+
+  useKeyboardShortcuts({ onEscape: handleEscapeCanvas })
 
   useLayoutEffect(() => {
     if (!transformingId || !transformNodeStart.current) return
@@ -130,15 +146,6 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        const tag = (e.target as HTMLElement).tagName
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
-          e.preventDefault()
-          setIsDrawing(false)
-          setMarquee(null)
-          setTool('select')
-        }
-      }
       if (e.key === 'Control' || e.key === 'Meta') setCtrlHeld(true)
       if (e.key === ' ' && !(e.target as HTMLElement).closest('input,textarea')) {
         e.preventDefault()
@@ -298,6 +305,20 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
         return
       }
 
+      if (tool === 'polygon') {
+        if (draft?.type === 'polygon') {
+          if (draft.points.length >= 3 && distance(pos, draft.points[0]) < POLYGON_CLOSE_MM) {
+            addObject({ type: 'polygon', points: draft.points, fill: getDefaultFill() })
+            setDraft(null)
+          } else {
+            setDraft({ type: 'polygon', points: [...draft.points, pos], cursor: pos })
+          }
+        } else {
+          setDraft({ type: 'polygon', points: [pos], cursor: pos })
+        }
+        return
+      }
+
       setIsDrawing(true)
 
       if (tool === 'line') {
@@ -310,7 +331,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
         setDraft({ type: 'freehand', points: [pos] })
       }
     },
-    [tool, onTextClick, dimensionEdit, spaceHeld, pan, getPointerPosMm],
+    [tool, onTextClick, dimensionEdit, spaceHeld, pan, getPointerPosMm, draft],
   )
 
   const handleMouseMove = useCallback(
@@ -330,6 +351,11 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
 
       if (marquee) {
         setMarquee({ ...marquee, end: pos })
+        return
+      }
+
+      if (draft?.type === 'polygon') {
+        setDraft({ ...draft, cursor: pos })
         return
       }
 
@@ -562,7 +588,10 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
       ref={containerRef}
       className="canvas-viewport"
       tabIndex={0}
-      onMouseDown={() => containerRef.current?.focus({ preventScroll: true })}
+      onMouseDown={focusCanvas}
+      onKeyDown={(e) =>
+        handleKeyboardShortcut(e.nativeEvent, { onEscape: handleEscapeCanvas })
+      }
     >
       <Stage
         ref={stageRef}
@@ -570,6 +599,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
         height={viewportSize.h}
         onWheel={handleWheel}
         onMouseDown={(e) => {
+          focusCanvas()
           if (e.target === stageRef.current || isPaperBackground(e.target)) {
             handleBackgroundMouseDown(e)
           }
@@ -631,6 +661,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
                   draggable={tool === 'select' && selectedIds.includes(obj.id) && !dimensionEdit}
                   onSelect={selectObject}
                   onTextEdit={onTextEdit}
+                  onFocusCanvas={focusCanvas}
                   onDragStart={handleDragStart}
                   onDragMove={handleDragMove}
                   onDragEnd={handleDragEnd}

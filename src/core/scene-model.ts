@@ -1,3 +1,4 @@
+import type { FillStyle } from './fill-patterns'
 import type { CanvasOrientation, CanvasSizeId, PageRotation } from './canvas-sizes'
 
 export type Point = { x: number; y: number }
@@ -25,10 +26,17 @@ export type Polyline = DrawableBase & {
   points: Point[]
 }
 
+export type Polygon = DrawableBase & {
+  type: 'polygon'
+  points: Point[]
+  fill?: FillStyle
+}
+
 export type Circle = DrawableBase & {
   type: 'circle'
   center: Point
   radius: number
+  fill?: FillStyle
 }
 
 export type Rectangle = DrawableBase & {
@@ -38,6 +46,7 @@ export type Rectangle = DrawableBase & {
   width: number
   height: number
   rotation: number
+  fill?: FillStyle
 }
 
 export type TextObject = DrawableBase & {
@@ -45,14 +54,19 @@ export type TextObject = DrawableBase & {
   content: string
   position: Point
   fontSize: number
+  /** Baseline-to-baseline spacing as a multiple of fontSize. */
+  lineSpacing: number
   paths: Point[][]
 }
 
-export type Drawable = Line | Polyline | Circle | Rectangle | TextObject
+export type FillableDrawable = Circle | Rectangle | Polygon
+
+export type Drawable = Line | Polyline | Polygon | Circle | Rectangle | TextObject
 
 export type NewDrawable =
   | Omit<Line, 'id' | 'stroke'>
   | Omit<Polyline, 'id' | 'stroke'>
+  | Omit<Polygon, 'id' | 'stroke'>
   | Omit<Circle, 'id' | 'stroke'>
   | Omit<Rectangle, 'id' | 'stroke'>
   | Omit<TextObject, 'id' | 'stroke'>
@@ -61,9 +75,21 @@ export type Scene = {
   objects: Drawable[]
 }
 
-export type Tool = 'select' | 'line' | 'circle' | 'rectangle' | 'freehand' | 'text'
+export type Tool =
+  | 'select'
+  | 'line'
+  | 'circle'
+  | 'rectangle'
+  | 'polygon'
+  | 'freehand'
+  | 'text'
 
 export const DEFAULT_STROKE: StrokeStyle = { type: 'solid' }
+export const DEFAULT_LINE_SPACING = 1.5
+
+export function isFillable(object: Drawable): object is FillableDrawable {
+  return object.type === 'circle' || object.type === 'rectangle' || object.type === 'polygon'
+}
 
 export function createScene(): Scene {
   return { objects: [] }

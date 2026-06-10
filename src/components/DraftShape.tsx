@@ -1,5 +1,6 @@
 import { Circle, Group, Line as KonvaLine, Rect, Text } from 'react-konva'
 import { distance, formatMm, normalizeRectangle } from '@/core/geometry'
+import type { Point } from '@/core/scene-model'
 import { PEN_VISUAL_WIDTH } from '@/core/scene-model'
 import type { DimensionEdit, DraftShape } from '@/store/editor-store'
 
@@ -150,5 +151,44 @@ export function DraftShapePreview({ draft, dimensionEdit }: Props) {
           lineJoin="round"
         />
       )
+    case 'polygon':
+      return renderPolygon(draft.points, draft.cursor)
   }
+}
+
+function renderPolygon(points: Point[], cursor: Point) {
+  const segs: number[] = []
+  for (const p of points) segs.push(p.x, p.y)
+  if (points.length > 0) {
+    segs.push(cursor.x, cursor.y)
+    if (points.length >= 2) {
+      segs.push(points[0].x, points[0].y)
+    }
+  }
+
+  return (
+    <Group>
+      {points.length >= 1 && (
+        <KonvaLine
+          {...previewStroke}
+          points={segs}
+          lineCap="round"
+          lineJoin="round"
+          dash={points.length >= 3 ? [2, 2] : undefined}
+        />
+      )}
+      {points.map((p, i) => (
+        <Circle
+          key={i}
+          x={p.x}
+          y={p.y}
+          radius={i === 0 ? 1.2 : 0.8}
+          fill={i === 0 ? '#2563eb' : '#64748b'}
+          stroke="#fff"
+          strokeWidth={0.2}
+          listening={false}
+        />
+      ))}
+    </Group>
+  )
 }
