@@ -25,6 +25,7 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
   ref,
 ) {
   const strokeColor = selected ? '#2563eb' : '#1a1a1a'
+  const hideOutline = 'fill' in object && object.fill?.hideOutline === true
 
   const groupProps = {
     ref,
@@ -121,13 +122,24 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
       return (
         <Group {...groupProps}>
           {renderFillPaths(worldFillPaths, 'c')}
-          <Circle
-            {...lineProps}
-            x={object.center.x}
-            y={object.center.y}
-            radius={object.radius}
-            fillEnabled={false}
-          />
+          {hideOutline ? (
+            <Circle
+              x={object.center.x}
+              y={object.center.y}
+              radius={object.radius}
+              strokeEnabled={false}
+              fill="rgba(0,0,0,0.001)"
+              listening={interactive}
+            />
+          ) : (
+            <Circle
+              {...lineProps}
+              x={object.center.x}
+              y={object.center.y}
+              radius={object.radius}
+              fillEnabled={false}
+            />
+          )}
         </Group>
       )
 
@@ -143,14 +155,26 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
           {...(isTransforming ? {} : { x: cx, y: cy, rotation: object.rotation })}
         >
           {renderFillPaths(fillPaths, 'r')}
-          <Rect
-            {...lineProps}
-            x={-w / 2}
-            y={-h / 2}
-            width={w}
-            height={h}
-            fillEnabled={false}
-          />
+          {hideOutline ? (
+            <Rect
+              x={-w / 2}
+              y={-h / 2}
+              width={w}
+              height={h}
+              strokeEnabled={false}
+              fill="rgba(0,0,0,0.001)"
+              listening={interactive}
+            />
+          ) : (
+            <Rect
+              {...lineProps}
+              x={-w / 2}
+              y={-h / 2}
+              width={w}
+              height={h}
+              fillEnabled={false}
+            />
+          )}
         </Group>
       )
     }
@@ -160,13 +184,23 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
       return (
         <Group {...groupProps}>
           {renderFillPaths(worldFillPaths, 'p')}
-          <KonvaLine
-            {...lineProps}
-            points={closed.flatMap((p) => [p.x, p.y])}
-            lineCap="round"
-            lineJoin="round"
-            closed
-          />
+          {hideOutline ? (
+            <KonvaLine
+              points={closed.flatMap((p) => [p.x, p.y])}
+              strokeEnabled={false}
+              fill="rgba(0,0,0,0.001)"
+              closed
+              listening={interactive}
+            />
+          ) : (
+            <KonvaLine
+              {...lineProps}
+              points={closed.flatMap((p) => [p.x, p.y])}
+              lineCap="round"
+              lineJoin="round"
+              closed
+            />
+          )}
         </Group>
       )
     }

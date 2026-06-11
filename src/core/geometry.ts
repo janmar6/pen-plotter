@@ -19,14 +19,7 @@ export function getShapeNodePosition(object: Drawable): Point {
   if (object.type === 'text') {
     return { x: object.position.x, y: object.position.y }
   }
-  if (object.type === 'polygon' || object.type === 'polyline') {
-    const bounds = getObjectBounds(object)
-    if (!bounds) return { x: 0, y: 0 }
-    return {
-      x: (bounds.minX + bounds.maxX) / 2,
-      y: (bounds.minY + bounds.maxY) / 2,
-    }
-  }
+  // Polygon/polyline points are stored in world mm — group stays at origin.
   return { x: 0, y: 0 }
 }
 
@@ -460,4 +453,14 @@ export function parseMmInput(value: string): number | null {
 
 export function snapRotation(degrees: number): number {
   return Math.round(degrees / 45) * 45
+}
+
+export const DEFAULT_GRID_SIZE_MM = 5
+
+export function snapToGrid(point: Point, gridSize: number): Point {
+  if (gridSize <= 0) return point
+  return {
+    x: Math.round(point.x / gridSize) * gridSize,
+    y: Math.round(point.y / gridSize) * gridSize,
+  }
 }

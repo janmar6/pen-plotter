@@ -1,6 +1,6 @@
 import type { Circle, Drawable, Point, Polygon, Rectangle } from './scene-model'
 
-export type FillPatternId = 'none' | 'dots' | 'hex' | 'hexLines' | 'square' | 'circles'
+export type FillPatternId = 'none' | 'dots' | 'hex' | 'hexLines' | 'square' | 'circles' | 'labyrinth'
 
 export type FillStyle = {
   pattern: Exclude<FillPatternId, 'none'>
@@ -11,6 +11,10 @@ export type FillStyle = {
   /** Pattern shift in mm — range ±sizeMm. */
   offsetX?: number
   offsetY?: number
+  /** Hide shape outline; plot/export fill pattern only. */
+  hideOutline?: boolean
+  /** Random seed for labyrinth maze generation. */
+  labyrinthSeed?: number
 }
 
 export const DEFAULT_PATTERN_SIZE_MM = 5
@@ -209,6 +213,91 @@ function hexGridPoints(
   return pts
 }
 
+function seededRandom(seed: number): () => number {
+  let s = seed >>> 0
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0
+    let t = Math.imul(s ^ (s >>> 15), 1 | s)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function shuffle<T>(items: T[], rand: () => number): T[] {
+  const out = [...items]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
+}
+
+/** Perfect maze via recursive backtracker; returns wall segments in mm coords. */
+function generateLabyrinthSegments(
+  x0: number,
+  y0: number,
+  cols: number,
+  rows: number,
+  pitch: number,
+  seed: number,
+): Point[][] {
+  const rand = seededRandom(seed)
+  const hWall = Array.from({ length: rows + 1 }, () => Array(cols).fill(true))
+  const vWall = Array.from({ length: rows }, () => Array(cols + 1).fill(true))
+  const visited = Array.from({ length: rows }, () => Array(cols).fill(false))
+
+  const neighbors = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ] as const
+
+  function removeWall(r: number, c: number, nr: number, nc: number) {
+    if (nr === r - 1) hWall[r][c] = false
+    if (nr === r + 1) hWall[nr][c] = false
+    if (nc === c - 1) vWall[r][c] = false
+    if (nc === c + 1) vWall[r][nc] = false
+  }
+
+  function carve(r: number, c: number) {
+    visited[r][c] = true
+    for (const [dr, dc] of shuffle([...neighbors], rand)) {
+      const nr = r + dr
+      const nc = c + dc
+      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !visited[nr][nc]) {
+        removeWall(r, c, nr, nc)
+        carve(nr, nc)
+      }
+    }
+  }
+
+  carve(0, 0)
+
+  const segments: Point[][] = []
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!hWall[r][c]) continue
+      if (r === 0 || r === rows) continue
+      segments.push([
+        { x: x0 + c * pitch, y: y0 + r * pitch },
+        { x: x0 + (c + 1) * pitch, y: y0 + r * pitch },
+      ])
+    }
+  }
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c <= cols; c++) {
+      if (!vWall[r][c]) continue
+      if (c === 0 || c === cols) continue
+      segments.push([
+        { x: x0 + c * pitch, y: y0 + r * pitch },
+        { x: x0 + c * pitch, y: y0 + (r + 1) * pitch },
+      ])
+    }
+  }
+  return segments
+}
+
 export function generateFillPattern(boundary: Point[], fill: FillStyle): FillPath[] {
   if (boundary.length < 3 || fill.sizeMm <= 0) return []
 
@@ -279,6 +368,20 @@ export function generateFillPattern(boundary: Point[], fill: FillStyle): FillPat
         oy,
       )) {
         pushClippedPolyline(paths, circlePolyline(p, r), boundary)
+      }
+      break
+    }
+    case 'labyrinth': {
+      const cols = Math.min(80, Math.max(2, Math.ceil((maxX - minX) / pitch)))
+      const rows = Math.min(80, Math.max(2, Math.ceil((maxY - minY) / pitch)))
+      const seed = fill.labyrinthSeed ?? 1
+      const segments = generateLabyrinthSegments(x0, y0, cols, rows, pitch, seed)
+      for (const seg of segments) {
+        for (const clipped of clipSegmentToPolygon(seg[0], seg[1], boundary)) {
+          if (Math.hypot(clipped[1].x - clipped[0].x, clipped[1].y - clipped[0].y) >= 0.05) {
+            paths.push({ points: clipped })
+          }
+        }
       }
       break
     }

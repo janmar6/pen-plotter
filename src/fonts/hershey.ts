@@ -1,45 +1,105 @@
 import type { Point } from '@/core/scene-model'
-import { ROWMANS_B64 } from './rowmans-data'
+import { DEFAULT_LINE_SPACING } from '@/core/scene-model'
+import { FUTURAL_B64, ROWMANS_B64, SCRIPTS_B64 } from './hershey-font-data'
+
+export type HersheyFontId = 'sans' | 'script' | 'mono'
+
+export const HERSHEY_FONTS: { id: HersheyFontId; label: string }[] = [
+  { id: 'sans', label: 'Sans (regular)' },
+  { id: 'script', label: 'Script (cursive)' },
+  { id: 'mono', label: 'Monospace' },
+]
+
+export const DEFAULT_HERSHEY_FONT: HersheyFontId = 'sans'
 
 type CharacterDescriptor = {
-  number: number
   left: number
   right: number
   penCommands: [number, number][][]
 }
 
-type HersheyBounds = {
-  minX: number
-  maxX: number
-  minY: number
-  maxY: number
+type FontTable = {
+  glyphs: CharacterDescriptor[]
+  monospace: boolean
+  cellWidth: number
 }
 
-type HersheyResult = {
-  bounds: HersheyBounds
-  paths: [number, number][][]
+/** Nominal cap height in Hershey font units — same scale for every line. */
+const HERSHEY_CAP_HEIGHT = 21
+
+const FAT_OFFSET_RATIO = 0.055
+const MIN_FAT_OFFSET_MM = 0.25
+const MAX_FAT_OFFSET_MM = 0.6
+
+/** Estonian / German extended Latin — base letter + hand-drawn diacritic marks. */
+const EXTENDED_LATIN: Record<string, { base: string; mark: 'umlaut' | 'tilde' }> = {
+  ä: { base: 'a', mark: 'umlaut' },
+  Ä: { base: 'A', mark: 'umlaut' },
+  ö: { base: 'o', mark: 'umlaut' },
+  Ö: { base: 'O', mark: 'umlaut' },
+  ü: { base: 'u', mark: 'umlaut' },
+  Ü: { base: 'U', mark: 'umlaut' },
+  õ: { base: 'o', mark: 'tilde' },
+  Õ: { base: 'O', mark: 'tilde' },
 }
 
-const CHARACTER_NUMBERS: Record<string, number> = {
-  A: 501, B: 502, C: 503, D: 504, E: 505, F: 506, G: 507, H: 508, I: 509,
-  J: 510, K: 511, L: 512, M: 513, N: 514, O: 515, P: 516, Q: 517, R: 518,
-  S: 519, T: 520, U: 521, V: 522, W: 523, X: 524, Y: 525, Z: 526,
-  a: 601, b: 602, c: 603, d: 604, e: 605, f: 606, g: 607, h: 608, i: 609,
-  j: 610, k: 611, l: 612, m: 613, n: 614, o: 615, p: 616, q: 617, r: 618,
-  s: 619, t: 620, u: 621, v: 622, w: 623, x: 624, y: 625, z: 626,
-  ' ': 699,
-  '0': 700, '1': 701, '2': 702, '3': 703, '4': 704,
-  '5': 705, '6': 706, '7': 707, '8': 708, '9': 709,
-  '.': 710, ',': 711, ':': 712, ';': 713, '!': 714, '?': 715,
-  '"': 717, '°': 718, '$': 719, '/': 720, '(': 721, ')': 722,
-  '|': 723, '-': 724, '+': 725, '=': 726, "'": 731, '#': 733,
-  '&': 734, '\\': 804, _: 999, '*': 2219, '[': 2223, ']': 2224,
-  '{': 2225, '}': 2226, '<': 2241, '>': 2242, '~': 2246, '%': 2271, '@': 2273,
+type ResolvedChar = { base: string; mark?: 'umlaut' | 'tilde' }
+
+function resolveChar(ch: string): ResolvedChar {
+  const mapped = EXTENDED_LATIN[ch]
+  if (mapped) return mapped
+  if (ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) <= 126) return { base: ch }
+  return { base: ' ' }
+}
+
+function isUppercaseBase(base: string): boolean {
+  return base >= 'A' && base <= 'Z'
+}
+
+function glyphBoundsY(d: CharacterDescriptor): { min: number; max: number } {
+  let min = Infinity
+  let max = -Infinity
+  for (const cmd of d.penCommands) {
+    for (const [_, y] of cmd) {
+      min = Math.min(min, y)
+      max = Math.max(max, y)
+    }
+  }
+  return { min, max }
+}
+
+function diacriticMarksFor(d: CharacterDescriptor, mark: 'umlaut' | 'tilde', base: string): [number, number][][] {
+  const cx = (d.left + d.right) / 2
+  const { min: minY } = glyphBoundsY(d)
+  const gap = isUppercaseBase(base) ? 3 : 2.5
+  // Output coords: smaller y = top of page. Marks go above the glyph by sitting below
+  // the letter's lowest Hershey Y (most negative = bottom of stroke data).
+  const y = minY - gap
+
+  if (mark === 'umlaut') {
+    const dx = Math.max(2, (d.right - d.left) * 0.18)
+    const dot = (x: number): [number, number][] => [
+      [x, y],
+      [x + 0.8, y],
+    ]
+    return [dot(cx - dx), dot(cx + dx)]
+  }
+
+  const hw = Math.max(3.5, (d.right - d.left) * 0.34)
+  const amp = isUppercaseBase(base) ? 1.2 : 1.0
+  // Left → right: low, high, low, high.
+  return [
+    [
+      [cx - hw * 0.75, y + amp],
+      [cx - hw * 0.25, y - amp],
+      [cx + hw * 0.25, y + amp],
+      [cx + hw * 0.75, y - amp],
+    ],
+  ]
 }
 
 function parseCharacterDescriptor(descriptor: string): CharacterDescriptor {
   const R = 'R'.charCodeAt(0)
-  const number = parseInt(descriptor.substring(0, 5), 10)
   const left = descriptor.charCodeAt(8) - R
   const right = descriptor.charCodeAt(9) - R
   const numVertices = parseInt(descriptor.substring(5, 8), 10) - 1
@@ -58,89 +118,88 @@ function parseCharacterDescriptor(descriptor: string): CharacterDescriptor {
     }
   }
 
-  return { number, left, right, penCommands }
+  return { left, right, penCommands }
 }
 
-function loadFont(): Record<number, CharacterDescriptor> {
-  const ascii = atob(ROWMANS_B64)
-  const font: Record<number, CharacterDescriptor> = {}
+function loadFontTable(b64: string, monospace = false): FontTable {
+  const glyphs: CharacterDescriptor[] = []
+  const ascii = atob(b64)
   for (const line of ascii.split('\n')) {
-    if (line.trim().length) {
-      const descriptor = parseCharacterDescriptor(line)
-      font[descriptor.number] = descriptor
-    }
+    if (line.trim().length) glyphs.push(parseCharacterDescriptor(line))
   }
-  return font
+
+  let cellWidth = 16
+  if (monospace) {
+    const space = glyphs[0]
+    cellWidth = space.right - space.left
+  }
+
+  return { glyphs, monospace, cellWidth }
 }
 
-const rowmans = loadFont()
+const FONT_TABLES: Record<HersheyFontId, FontTable> = {
+  sans: loadFontTable(FUTURAL_B64),
+  script: loadFontTable(SCRIPTS_B64),
+  mono: loadFontTable(ROWMANS_B64, true),
+}
 
-/** Nominal cap height in Hershey Roman font units — same scale for every line. */
-const HERSHEY_CAP_HEIGHT = 21
-import { DEFAULT_LINE_SPACING } from '@/core/scene-model'
+function glyphForChar(table: FontTable, ch: string): CharacterDescriptor {
+  const code = ch.charCodeAt(0)
+  if (code >= 32 && code <= 126) return table.glyphs[code - 32] ?? table.glyphs[0]
+  return table.glyphs[0]
+}
 
-const FAT_OFFSET_RATIO = 0.055
-const MIN_FAT_OFFSET_MM = 0.25
-const MAX_FAT_OFFSET_MM = 0.6
+function advanceForGlyph(table: FontTable, d: CharacterDescriptor): number {
+  if (!table.monospace) return d.right - d.left
+  return Math.max(table.cellWidth, d.right - d.left)
+}
 
-/** Match the original hershey npm package: paths use screen Y (negated). */
-function stringToPaths(string: string): HersheyResult {
-  if (!string.length) {
-    return { bounds: { minX: 0, maxX: 0, minY: 0, maxY: 0 }, paths: [] }
-  }
+function stringToPaths(string: string, table: FontTable): [number, number][][] {
+  if (!string.length) return []
 
-  const space = rowmans[CHARACTER_NUMBERS[' ']]
-  const descriptors = string.split('').map((ch) => rowmans[CHARACTER_NUMBERS[ch]] ?? space)
-
-  const bounds = descriptors.reduce(
-    (acc, d) => {
-      acc.width += d.right - d.left
-      d.penCommands.forEach((cmd) => {
-        cmd.forEach(([_, y]) => {
-          const sy = -y
-          acc.minY = Math.min(acc.minY, sy)
-          acc.maxY = Math.max(acc.maxY, sy)
-        })
-      })
-      return acc
-    },
-    { width: 0, minY: Infinity, maxY: -Infinity },
-  )
-
-  const resultBounds: HersheyBounds = {
-    minX: -bounds.width / 2,
-    maxX: bounds.width / 2,
-    minY: bounds.minY,
-    maxY: bounds.maxY,
-  }
+  const resolved = string.split('').map((ch) => resolveChar(ch))
 
   let paths: [number, number][][] = []
-  let cursorX = resultBounds.minX
+  let cursorX = 0
 
-  for (const d of descriptors) {
+  for (const { base, mark } of resolved) {
+    const d = glyphForChar(table, base)
     paths = paths.concat(
-      d.penCommands.map((cmd) =>
-        cmd.map(([x, y]) => [cursorX - d.left + x, -y]),
-      ),
+      d.penCommands.map((cmd) => cmd.map(([x, y]) => [cursorX - d.left + x, -y])),
     )
-    cursorX += d.right - d.left
+    if (mark) {
+      paths = paths.concat(
+        diacriticMarksFor(d, mark, base).map((cmd) =>
+          cmd.map(([x, y]) => [cursorX - d.left + x, -y]),
+        ),
+      )
+    }
+    cursorX += advanceForGlyph(table, d)
   }
 
-  return { bounds: resultBounds, paths }
+  return paths
 }
 
-function lineToPaths(line: string, fontSize: number): Point[][] {
+function lineToPaths(line: string, fontSize: number, table: FontTable): Point[][] {
   if (!line) return []
 
-  const result = stringToPaths(line)
+  const paths = stringToPaths(line, table)
   const scale = fontSize / HERSHEY_CAP_HEIGHT
-  const flipY = result.bounds.maxY
 
-  // Fixed scale for consistent size; per-line maxY flip for correct orientation (Y-down paper).
-  return result.paths
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const path of paths) {
+    for (const [_, y] of path) {
+      minY = Math.min(minY, y)
+      maxY = Math.max(maxY, y)
+    }
+  }
+  const flipY = maxY
+
+  return paths
     .map((path) =>
       path.map(([x, y]) => ({
-        x: (x - result.bounds.minX) * scale,
+        x: x * scale,
         y: (flipY - y) * scale,
       })),
     )
@@ -183,15 +242,17 @@ export function textToPaths(
   fontSize: number,
   lineSpacing = DEFAULT_LINE_SPACING,
   fat = false,
+  font: HersheyFontId = DEFAULT_HERSHEY_FONT,
 ): Point[][] {
   if (!text) return []
 
+  const table = FONT_TABLES[font] ?? FONT_TABLES.sans
   const lines = text.split('\n')
   const leading = fontSize * lineSpacing
   const allPaths: Point[][] = []
 
   for (let i = 0; i < lines.length; i++) {
-    const linePaths = lineToPaths(lines[i], fontSize)
+    const linePaths = lineToPaths(lines[i], fontSize, table)
     const yOffset = i * leading
     for (const path of linePaths) {
       allPaths.push(path.map((p) => ({ x: p.x, y: p.y + yOffset })))
@@ -201,9 +262,14 @@ export function textToPaths(
   return fat ? fattenPaths(allPaths, fontSize) : allPaths
 }
 
-export function estimateTextWidth(text: string, fontSize: number): number {
+export function estimateTextWidth(text: string, fontSize: number, font: HersheyFontId = DEFAULT_HERSHEY_FONT): number {
   if (!text) return 0
-  const result = stringToPaths(text)
+  const table = FONT_TABLES[font] ?? FONT_TABLES.sans
   const scale = fontSize / HERSHEY_CAP_HEIGHT
-  return (result.bounds.maxX - result.bounds.minX) * scale
+  let width = 0
+  for (const ch of text.split('\n')[0] ?? '') {
+    const { base } = resolveChar(ch)
+    width += advanceForGlyph(table, glyphForChar(table, base))
+  }
+  return width * scale
 }

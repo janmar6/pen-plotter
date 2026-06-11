@@ -3,22 +3,29 @@ import { CANVAS_SIZES } from '@/core/canvas-sizes'
 import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
 import { downloadProject, deserializeProject } from '@/core/persistence'
 import type { FillPatternId } from '@/core/fill-patterns'
+import { HERSHEY_FONTS } from '@/fonts/hershey'
 import { isFillable, MIN_FONT_SIZE_MM, type TextObject, type Tool } from '@/core/scene-model'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import {
   clearScene,
   loadProject,
   redo,
-  removeSelected,
   rotateSelection,
   rotatePage,
   setCanvasSize,
   setFillPattern,
   setFatText,
   setFontSize,
+  setGridSizeMm,
+  setGridSnapEnabled,
+  setHideOutline,
+  regenerateLabyrinthFill,
   setLineSpacing,
+  setTextFont,
   setPatternCircleSize,
   updateTextFat,
+  updateTextFont,
+  updateTextFontSize,
   setPatternSize,
   setTool,
   undo,
@@ -43,6 +50,7 @@ const FILL_PATTERNS: { id: FillPatternId; label: string }[] = [
   { id: 'hexLines', label: 'Hex lines' },
   { id: 'square', label: 'Square grid' },
   { id: 'circles', label: 'Circles' },
+  { id: 'labyrinth', label: 'Labyrinth' },
 ]
 
 type ToolbarProps = {
@@ -53,6 +61,7 @@ export function Toolbar({ onEditText }: ToolbarProps) {
   const {
     tool,
     fontSize,
+    textFont,
     lineSpacing,
     fatText,
     fillPattern,
@@ -60,6 +69,9 @@ export function Toolbar({ onEditText }: ToolbarProps) {
     patternCircleSize,
     patternOffsetX,
     patternOffsetY,
+    hideOutline,
+    gridSnapEnabled,
+    gridSizeMm,
     canvasSize,
     pageRotation,
     selectedIds,
@@ -79,7 +91,9 @@ export function Toolbar({ onEditText }: ToolbarProps) {
   const displayCircleSize = selectedFillable?.fill?.circleSizeMm ?? patternCircleSize
   const displayOffsetX = selectedFillable?.fill?.offsetX ?? patternOffsetX
   const displayOffsetY = selectedFillable?.fill?.offsetY ?? patternOffsetY
+  const displayHideOutline = selectedFillable?.fill?.hideOutline ?? hideOutline
   const displayLineSpacing = selectedText?.lineSpacing ?? lineSpacing
+  const displayFont = selectedText?.fontFamily ?? textFont
   const displayFat = selectedText?.fat ?? fatText
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -121,8 +135,28 @@ export function Toolbar({ onEditText }: ToolbarProps) {
         </div>
       </section>
 
-      <section className="toolbar-section">
-        <h2>Canvas</h2>
+      <section className="toolbar-section toolbar-group-section">
+        <div className="toolbar-section-header">
+          <h2>Canvas</h2>
+          <div className="toolbar-section-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => rotatePage(-90)}
+              title="Rotate page 90° counter-clockwise"
+            >
+              ↺
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => rotatePage(90)}
+              title="Rotate page 90° clockwise"
+            >
+              ↻
+            </button>
+          </div>
+        </div>
         <select
           className="select-input"
           value={canvasSize}
@@ -130,35 +164,57 @@ export function Toolbar({ onEditText }: ToolbarProps) {
         >
           {Object.values(CANVAS_SIZES).map((s) => (
             <option key={s.id} value={s.id}>
-              {s.label} ({s.widthMm}×{s.heightMm} mm)
+              {s.id === canvasSize ? s.label : `${s.label} (${s.widthMm}×${s.heightMm} mm)`}
             </option>
           ))}
         </select>
-        <p className="hint" style={{ marginTop: '0.35rem' }}>
-          Page rotation: <strong>{pageRotation}°</strong>
-        </p>
-        <div className="btn-row" style={{ marginTop: '0.5rem' }}>
-          <button
-            className="action-btn"
-            onClick={() => rotatePage(-90)}
-            title="Rotate page 90° counter-clockwise (content turns with page)"
-          >
-            ↺ Page left
-          </button>
-          <button
-            className="action-btn"
-            onClick={() => rotatePage(90)}
-            title="Rotate page 90° clockwise (content turns with page)"
-          >
-            ↻ Page right
-          </button>
-        </div>
-        <p className="hint">Rotate page to landscape, upside-down, etc.</p>
+        <label className="slider-label" style={{ marginTop: '0.5rem' }}>
+          <input
+            type="checkbox"
+            checked={gridSnapEnabled}
+            onChange={(e) => setGridSnapEnabled(e.target.checked)}
+          />
+          Snap to grid
+        </label>
+        {gridSnapEnabled && (
+          <label className="slider-label" style={{ marginTop: '0.35rem' }}>
+            Grid size (mm)
+            <div className="range-slider-row">
+              <input
+                type="range"
+                min={0.5}
+                max={20}
+                step={0.5}
+                value={gridSizeMm}
+                onChange={(e) => setGridSizeMm(parseFloat(e.target.value))}
+              />
+              <span className="range-slider-value">{gridSizeMm}</span>
+            </div>
+          </label>
+        )}
       </section>
 
       {(tool === 'text' || selectedText) && (
         <section className="toolbar-section">
           <h2>Text (Hershey)</h2>
+          <label className="slider-label">
+            Font
+            <select
+              className="select-input"
+              value={displayFont}
+              onChange={(e) => {
+                const font = e.target.value as typeof displayFont
+                if (selectedText) updateTextFont(selectedText.id, font)
+                else setTextFont(font)
+              }}
+            >
+              {HERSHEY_FONTS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="slider-label">
             Font size (mm)
             <input
@@ -167,8 +223,11 @@ export function Toolbar({ onEditText }: ToolbarProps) {
               max={30}
               step={0.5}
               value={selectedText?.fontSize ?? fontSize}
-              onChange={(e) => setFontSize(parseFloat(e.target.value))}
-              disabled={!!selectedText}
+              onChange={(e) => {
+                const value = parseFloat(e.target.value)
+                if (selectedText) updateTextFontSize(selectedText.id, value)
+                else setFontSize(value)
+              }}
             />
             <span>{selectedText?.fontSize ?? fontSize}</span>
           </label>
@@ -198,66 +257,94 @@ export function Toolbar({ onEditText }: ToolbarProps) {
                 else setFatText(fat)
               }}
             />
-            Fat text (double stroke)
+            Fat text (extra stroke)
           </label>
           <p className="hint">Click canvas to place · Double-click text to edit</p>
         </section>
       )}
 
       {showFillControls && (
-        <section className="toolbar-section">
-          <h2>Fill pattern</h2>
-          <select
-            className="select-input"
-            value={displayFillPattern}
-            onChange={(e) => setFillPattern(e.target.value as FillPatternId)}
-          >
-            {FILL_PATTERNS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+        <section className="toolbar-section toolbar-group-section">
+          <div className="fill-pattern-header">
+            <h2>Fill pattern</h2>
+            {displayFillPattern !== 'none' && (
+              <button
+                type="button"
+                className={`icon-btn ${displayHideOutline ? 'active' : ''}`}
+                title="Hide outline (pattern only)"
+                onClick={() => setHideOutline(!displayHideOutline)}
+              >
+                ◻
+              </button>
+            )}
+          </div>
+          <div className="fill-pattern-row">
+            <select
+              className="select-input"
+              value={displayFillPattern}
+              onChange={(e) => setFillPattern(e.target.value as FillPatternId)}
+            >
+              {FILL_PATTERNS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            {displayFillPattern === 'labyrinth' && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Regenerate labyrinth"
+                onClick={() => regenerateLabyrinthFill()}
+              >
+                ↻
+              </button>
+            )}
+          </div>
           {displayFillPattern !== 'none' && (
-            <label className="slider-label" style={{ marginTop: '0.5rem' }}>
-              Pattern spacing (mm)
-              <input
-                type="range"
-                min={1}
-                max={20}
-                step={0.5}
-                value={displayPatternSize}
-                onChange={(e) => setPatternSize(parseFloat(e.target.value))}
+            <div className="fill-pattern-controls">
+              <label className="slider-label">
+                Pattern spacing (mm)
+                <div className="range-slider-row">
+                  <input
+                    type="range"
+                    min={1}
+                    max={20}
+                    step={0.5}
+                    value={displayPatternSize}
+                    onChange={(e) => setPatternSize(parseFloat(e.target.value))}
+                  />
+                  <span className="range-slider-value">{displayPatternSize}</span>
+                </div>
+              </label>
+              <PatternOffsetPad
+                offsetX={displayOffsetX}
+                offsetY={displayOffsetY}
+                rangeMm={displayPatternSize * 2}
               />
-              <span>{displayPatternSize}</span>
-            </label>
+            </div>
           )}
-          {displayFillPattern === 'circles' && (
+          {displayFillPattern !== 'none' && displayFillPattern === 'circles' && (
             <label className="slider-label" style={{ marginTop: '0.5rem' }}>
               Circle size (mm)
-              <input
-                type="range"
-                min={0.5}
-                max={10}
-                step={0.25}
-                value={displayCircleSize}
-                onChange={(e) => setPatternCircleSize(parseFloat(e.target.value))}
-              />
-              <span>{displayCircleSize}</span>
+              <div className="range-slider-row">
+                <input
+                  type="range"
+                  min={0.5}
+                  max={10}
+                  step={0.25}
+                  value={displayCircleSize}
+                  onChange={(e) => setPatternCircleSize(parseFloat(e.target.value))}
+                />
+                <span className="range-slider-value">{displayCircleSize}</span>
+              </div>
             </label>
           )}
-          {displayFillPattern !== 'none' && (
-            <PatternOffsetPad
-              offsetX={displayOffsetX}
-              offsetY={displayOffsetY}
-              rangeMm={displayPatternSize * 2}
-            />
+          {tool === 'polygon' && (
+            <p className="hint" style={{ marginTop: '0.35rem' }}>
+              Click corners · click first point to close · Ctrl snaps to 0°/45°/90°
+            </p>
           )}
-          <p className="hint">
-            {tool === 'polygon'
-              ? 'Click corners · click first point to close'
-              : 'Applies to circle, rect, polygon'}
-          </p>
         </section>
       )}
 
@@ -300,19 +387,31 @@ export function Toolbar({ onEditText }: ToolbarProps) {
             </button>
           </div>
         )}
-        <p className="hint">Ctrl+click select · Space+drag pan · Scroll zoom</p>
       </section>
 
       <section className="toolbar-section">
         <h2>Project</h2>
         <div className="btn-row">
           <button
-            className="action-btn"
+            type="button"
+            className="action-btn action-btn-icon-text"
+            title="Save project"
             onClick={() => downloadProject(scene, canvasSize, pageRotation)}
           >
+            <span className="action-btn-icon" aria-hidden>
+              ⤓
+            </span>
             Save
           </button>
-          <button className="action-btn" onClick={() => fileInputRef.current?.click()}>
+          <button
+            type="button"
+            className="action-btn action-btn-icon-text"
+            title="Load project"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <span className="action-btn-icon" aria-hidden>
+              ⤒
+            </span>
             Load
           </button>
         </div>
@@ -334,7 +433,6 @@ export function Toolbar({ onEditText }: ToolbarProps) {
         >
           Export G-code
         </button>
-        <p className="hint">Tape paper top-right corner of bed · flush, no gap</p>
         <input
           ref={fileInputRef}
           type="file"
@@ -345,11 +443,6 @@ export function Toolbar({ onEditText }: ToolbarProps) {
       </section>
 
       <section className="toolbar-section toolbar-actions">
-        {selectedIds.length > 0 && (
-          <button className="action-btn danger" onClick={removeSelected}>
-            Delete selected ({selectedIds.length})
-          </button>
-        )}
         <button className="action-btn" onClick={clearScene}>
           Clear canvas
         </button>

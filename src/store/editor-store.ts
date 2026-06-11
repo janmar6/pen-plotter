@@ -11,14 +11,16 @@ import {
 } from '@/core/geometry'
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
 import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
+import { DEFAULT_GRID_SIZE_MM } from '@/core/geometry'
 import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
 import {
   DEFAULT_FAT_TEXT,
+  DEFAULT_FONT_FAMILY,
   DEFAULT_LINE_SPACING,
   DEFAULT_STROKE,
   isFillable,
 } from '@/core/scene-model'
-import { textToPaths } from '@/fonts/hershey'
+import { type HersheyFontId, textToPaths } from '@/fonts/hershey'
 
 export type DraftShape =
   | { type: 'line'; start: Point; end: Point }
@@ -43,6 +45,7 @@ export type EditorState = {
   scene: Scene
   tool: Tool
   fontSize: number
+  textFont: HersheyFontId
   lineSpacing: number
   fatText: boolean
   fillPattern: FillPatternId
@@ -50,6 +53,10 @@ export type EditorState = {
   patternCircleSize: number
   patternOffsetX: number
   patternOffsetY: number
+  hideOutline: boolean
+  gridSnapEnabled: boolean
+  gridSizeMm: number
+  labyrinthSeed: number
   canvasSize: CanvasSizeId
   pageRotation: PageRotation
   selectedIds: string[]
@@ -66,7 +73,8 @@ const MAX_HISTORY = 60
 let state: EditorState = {
   scene: { objects: [] },
   tool: 'line',
-  fontSize: 10,
+  fontSize: 4,
+  textFont: DEFAULT_FONT_FAMILY,
   lineSpacing: DEFAULT_LINE_SPACING,
   fatText: DEFAULT_FAT_TEXT,
   fillPattern: 'none',
@@ -74,6 +82,10 @@ let state: EditorState = {
   patternCircleSize: DEFAULT_CIRCLE_SIZE_MM,
   patternOffsetX: 0,
   patternOffsetY: 0,
+  hideOutline: false,
+  gridSnapEnabled: false,
+  gridSizeMm: DEFAULT_GRID_SIZE_MM,
+  labyrinthSeed: (Math.random() * 0xffffffff) >>> 0,
   canvasSize: DEFAULT_CANVAS_SIZE,
   pageRotation: 0,
   selectedIds: [],
@@ -93,6 +105,12 @@ function buildFill(): FillStyle | undefined {
   }
   if (state.fillPattern === 'circles') {
     fill.circleSizeMm = state.patternCircleSize
+  }
+  if (state.hideOutline) {
+    fill.hideOutline = true
+  }
+  if (state.fillPattern === 'labyrinth') {
+    fill.labyrinthSeed = state.labyrinthSeed
   }
   return fill
 }
@@ -179,6 +197,35 @@ export function setFontSize(size: number) {
   notify()
 }
 
+export function setTextFont(font: HersheyFontId) {
+  state = { ...state, textFont: font }
+  const selected = new Set(state.selectedIds)
+  const ids = state.scene.objects.filter((o) => selected.has(o.id) && o.type === 'text').map((o) => o.id)
+  if (ids.length === 0) {
+    notify()
+    return
+  }
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!ids.includes(obj.id) || obj.type !== 'text') return obj
+          const paths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, obj.fat, font)
+          return { ...obj, fontFamily: font, paths }
+        }),
+      },
+    }
+  })
+}
+
+export function updateTextFont(id: string, font: HersheyFontId) {
+  const obj = state.scene.objects.find((o) => o.id === id)
+  if (!obj || obj.type !== 'text') return
+  const paths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, obj.fat, font)
+  updateObject(id, { fontFamily: font, paths })
+}
+
 export function setLineSpacing(spacing: number) {
   state = { ...state, lineSpacing: spacing }
   notify()
@@ -192,13 +239,43 @@ export function setFatText(fat: boolean) {
 export function updateTextFat(id: string, fat: boolean) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, fat)
+  const paths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, fat, obj.fontFamily)
   updateObject(id, { fat, paths })
 }
 
 export function setFillPattern(pattern: FillPatternId) {
-  state = { ...state, fillPattern: pattern }
+  state = {
+    ...state,
+    fillPattern: pattern,
+    ...(pattern === 'labyrinth' ? { labyrinthSeed: (Math.random() * 0xffffffff) >>> 0 } : {}),
+  }
   applyFillToSelection()
+}
+
+export function regenerateLabyrinthFill() {
+  const seed = (Math.random() * 0xffffffff) >>> 0
+  state = { ...state, labyrinthSeed: seed }
+  const selected = new Set(state.selectedIds)
+  let targets = state.scene.objects.filter((o) => isFillable(o) && o.fill?.pattern === 'labyrinth')
+  if (selected.size > 0) {
+    targets = targets.filter((o) => selected.has(o.id))
+  }
+  const ids = targets.map((o) => o.id)
+  if (ids.length === 0) {
+    notify()
+    return
+  }
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!ids.includes(obj.id) || !isFillable(obj) || obj.fill?.pattern !== 'labyrinth') return obj
+          return { ...obj, fill: { ...obj.fill, labyrinthSeed: seed } }
+        }),
+      },
+    }
+  })
 }
 
 export function setPatternSize(sizeMm: number) {
@@ -307,6 +384,39 @@ export function setPatternOffsetLive(offsetX: number, offsetY: number) {
   notify()
 }
 
+export function setHideOutline(hideOutline: boolean) {
+  state = { ...state, hideOutline }
+  const selected = new Set(state.selectedIds)
+  const ids = state.scene.objects
+    .filter((o) => selected.has(o.id) && isFillable(o) && o.fill)
+    .map((o) => o.id)
+  if (ids.length === 0) {
+    notify()
+    return
+  }
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!ids.includes(obj.id) || !isFillable(obj) || !obj.fill) return obj
+          return { ...obj, fill: { ...obj.fill, hideOutline } }
+        }),
+      },
+    }
+  })
+}
+
+export function setGridSnapEnabled(enabled: boolean) {
+  state = { ...state, gridSnapEnabled: enabled }
+  notify()
+}
+
+export function setGridSizeMm(sizeMm: number) {
+  state = { ...state, gridSizeMm: Math.max(0.5, sizeMm) }
+  notify()
+}
+
 function applyFillToSelection() {
   const selected = new Set(state.selectedIds)
   const fillableIds = state.scene.objects.filter((o) => selected.has(o.id) && isFillable(o)).map((o) => o.id)
@@ -330,10 +440,17 @@ function applyFillToSelection() {
   })
 }
 
+export function updateTextFontSize(id: string, fontSize: number) {
+  const obj = state.scene.objects.find((o) => o.id === id)
+  if (!obj || obj.type !== 'text') return
+  const paths = textToPaths(obj.content, fontSize, obj.lineSpacing, obj.fat, obj.fontFamily)
+  updateObject(id, { fontSize, paths })
+}
+
 export function updateTextLineSpacing(id: string, lineSpacing: number) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(obj.content, obj.fontSize, lineSpacing, obj.fat)
+  const paths = textToPaths(obj.content, obj.fontSize, lineSpacing, obj.fat, obj.fontFamily)
   updateObject(id, { lineSpacing, paths })
 }
 
@@ -438,7 +555,7 @@ export function updateObject(id: string, updates: Partial<Drawable>) {
 export function updateTextContent(id: string, content: string) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(content, obj.fontSize, obj.lineSpacing, obj.fat)
+  const paths = textToPaths(content, obj.fontSize, obj.lineSpacing, obj.fat, obj.fontFamily)
   updateObject(id, { content, paths })
 }
 

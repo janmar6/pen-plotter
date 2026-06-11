@@ -8,7 +8,7 @@ import { TextDialog, type TextDialogState } from './TextDialog'
 import { Toolbar } from './Toolbar'
 
 export function Editor() {
-  const { fontSize, lineSpacing, fatText } = useEditorStore()
+  const { fontSize, textFont, lineSpacing, fatText } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
 
   const handleTextClick = useCallback((position: Point) => {
@@ -24,20 +24,21 @@ export function Editor() {
 
   const handleTextConfirmPlace = useCallback(
     (position: Point, content: string) => {
-      const paths = textToPaths(content, fontSize, lineSpacing, fatText)
+      const paths = textToPaths(content, fontSize, lineSpacing, fatText, textFont)
       if (paths.length > 0) {
         addObject({
           type: 'text',
           content,
           position,
           fontSize,
+          fontFamily: textFont,
           lineSpacing,
           fat: fatText,
           paths,
         })
       }
     },
-    [fontSize, lineSpacing, fatText],
+    [fontSize, textFont, lineSpacing, fatText],
   )
 
   const handleTextConfirmEdit = useCallback((id: string, content: string) => {
@@ -48,7 +49,11 @@ export function Editor() {
     <div className="editor">
       <Toolbar onEditText={handleTextEdit} />
       <main className="editor-main">
-        <DrawingCanvas onTextClick={handleTextClick} onTextEdit={handleTextEdit} />
+        <DrawingCanvas
+          onTextClick={handleTextClick}
+          onTextEdit={handleTextEdit}
+          suppressOverlays={textDialog !== null}
+        />
       </main>
       <TextDialog
         state={textDialog}

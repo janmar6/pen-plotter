@@ -78,7 +78,7 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
     }
     case 'polygon': {
       const points = dedupePoints(object.points)
-      if (points.length >= 3) {
+      if (points.length >= 3 && !object.fill?.hideOutline) {
         out.push({ points: [...points, points[0]], closed: true })
       }
       out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
@@ -86,7 +86,9 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
     }
     case 'circle':
       if (object.radius > 0) {
-        out.push(circleToPolyline(object.center, object.radius))
+        if (!object.fill?.hideOutline) {
+          out.push(circleToPolyline(object.center, object.radius))
+        }
         out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
       }
       break
@@ -94,7 +96,9 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
       const w = Math.abs(object.width)
       const h = Math.abs(object.height)
       if (w > 0 && h > 0) {
-        out.push(rectangleToPolyline(object.x, object.y, w, h, object.rotation))
+        if (!object.fill?.hideOutline) {
+          out.push(rectangleToPolyline(object.x, object.y, w, h, object.rotation))
+        }
         out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
       }
       break

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { beginGesture, endGesture, setPatternOffsetLive } from '@/store/editor-store'
 
 type Props = {
@@ -32,10 +32,15 @@ function padPointFromOffset(offsetX: number, offsetY: number, halfRange: number)
 }
 
 export function PatternOffsetPad({ offsetX, offsetY, rangeMm }: Props) {
+  const [open, setOpen] = useState(false)
   const padRef = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
   const halfRange = rangeMm / 2
   const handle = padPointFromOffset(offsetX, offsetY, halfRange)
+  const hasOffset = Math.abs(offsetX) > 0.05 || Math.abs(offsetY) > 0.05
+  const toggleLabel = hasOffset
+    ? `Pattern offset ${offsetX.toFixed(1)}, ${offsetY.toFixed(1)} mm`
+    : 'Pattern offset'
 
   const updateFromClient = useCallback(
     (clientX: number, clientY: number) => {
@@ -73,29 +78,31 @@ export function PatternOffsetPad({ offsetX, offsetY, rangeMm }: Props) {
 
   return (
     <div className="pattern-offset">
-      <div className="pattern-offset-label">
-        Pattern offset
-        <span>
-          {offsetX.toFixed(1)}, {offsetY.toFixed(1)} mm
-        </span>
-      </div>
-      <div
-        ref={padRef}
-        className="pattern-offset-pad"
-        style={{ width: PAD_SIZE_PX, height: PAD_SIZE_PX }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+      <button
+        type="button"
+        className="action-btn pattern-offset-toggle"
+        onClick={() => setOpen((v) => !v)}
       >
-        <div className="pattern-offset-crosshair-h" />
-        <div className="pattern-offset-crosshair-v" />
+        {toggleLabel}
+      </button>
+      {open && (
         <div
-          className="pattern-offset-handle"
-          style={{ left: handle.x, top: handle.y }}
-        />
-      </div>
-      <p className="hint">Drag to shift fill · ±{(halfRange).toFixed(1)} mm</p>
+          ref={padRef}
+          className="pattern-offset-pad"
+          style={{ width: PAD_SIZE_PX, height: PAD_SIZE_PX }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+        >
+          <div className="pattern-offset-crosshair-h" />
+          <div className="pattern-offset-crosshair-v" />
+          <div
+            className="pattern-offset-handle"
+            style={{ left: handle.x, top: handle.y }}
+          />
+        </div>
+      )}
     </div>
   )
 }

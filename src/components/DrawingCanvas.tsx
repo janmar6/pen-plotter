@@ -11,6 +11,7 @@ import {
   rectangleFromNodeTransform,
   snapLineEnd,
   snapRotation,
+  snapToGrid,
   textFromNodeLocalTransform,
 } from '@/core/geometry'
 import type { Drawable, Point, Rectangle } from '@/core/scene-model'
@@ -44,6 +45,7 @@ import { ShapeHandles } from './ShapeHandles'
 type Props = {
   onTextClick: (position: Point) => void
   onTextEdit: (id: string, position: Point, content: string, fontSize: number) => void
+  suppressOverlays?: boolean
 }
 
 function usesTransformer(object: Drawable | null): boolean {
@@ -66,8 +68,9 @@ function isPaperBackground(target: Konva.Node): boolean {
   return name === 'paper' || name === 'grid'
 }
 
-export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
-  const { scene, tool, selectedIds, draft, dimensionEdit, canvasSize, pageRotation } = useEditorStore()
+export function DrawingCanvas({ onTextClick, onTextEdit, suppressOverlays = false }: Props) {
+  const { scene, tool, selectedIds, draft, dimensionEdit, canvasSize, pageRotation, gridSnapEnabled, gridSizeMm } =
+    useEditorStore()
   const paper = getPaperDimensions(canvasSize, pageRotation)
   const paperW = paper.widthMm * PIXELS_PER_MM
   const paperH = paper.heightMm * PIXELS_PER_MM
@@ -99,6 +102,8 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
     rectBase?: Pick<Rectangle, 'x' | 'y' | 'width' | 'height' | 'rotation'>
   } | null>(null)
   const panStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 })
+  const panRef = useRef(pan)
+  panRef.current = pan
   const transformNodeStart = useRef<{ x: number; y: number; rotation: number } | null>(null)
 
   const selectedObject = selectedIds.length === 1
@@ -165,6 +170,32 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
   }, [])
 
   useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 1) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, button, .text-dialog')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setIsPanning(true)
+      panStart.current = {
+        x: e.clientX,
+        y: e.clientY,
+        panX: panRef.current.x,
+        panY: panRef.current.y,
+      }
+    }
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 1) setIsPanning(false)
+    }
+    window.addEventListener('mousedown', onMouseDown, true)
+    window.addEventListener('mouseup', onMouseUp, true)
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown, true)
+      window.removeEventListener('mouseup', onMouseUp, true)
+    }
+  }, [])
+
+  useEffect(() => {
     const tr = transformerRef.current
     if (!tr) return
 
@@ -181,14 +212,18 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
     }
   }, [selectedIds, tool, scene.objects, selectedObject, ctrlHeld])
 
-  const getPointerPosMm = useCallback((stage: Konva.Stage): Point => {
-    const pos = stage.getPointerPosition()
-    if (!pos) return { x: 0, y: 0 }
-    const camera = cameraRef.current
-    if (!camera) return { x: 0, y: 0 }
-    const local = camera.getAbsoluteTransform().copy().invert().point(pos)
-    return { x: local.x / PIXELS_PER_MM, y: local.y / PIXELS_PER_MM }
-  }, [])
+  const getPointerPosMm = useCallback(
+    (stage: Konva.Stage): Point => {
+      const pos = stage.getPointerPosition()
+      if (!pos) return { x: 0, y: 0 }
+      const camera = cameraRef.current
+      if (!camera) return { x: 0, y: 0 }
+      const local = camera.getAbsoluteTransform().copy().invert().point(pos)
+      const point = { x: local.x / PIXELS_PER_MM, y: local.y / PIXELS_PER_MM }
+      return gridSnapEnabled ? snapToGrid(point, gridSizeMm) : point
+    },
+    [gridSnapEnabled, gridSizeMm],
+  )
 
   const syncNodePositions = useCallback(() => {
     selectedIds.forEach((id) => {
@@ -283,7 +318,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
         return
       }
 
-      if (spaceHeld || (e.evt instanceof MouseEvent && e.evt.button === 1)) {
+      if (spaceHeld) {
         setIsPanning(true)
         if (e.evt instanceof MouseEvent) {
           panStart.current = { x: e.evt.clientX, y: e.evt.clientY, panX: pan.x, panY: pan.y }
@@ -311,7 +346,9 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
             addObject({ type: 'polygon', points: draft.points, fill: getDefaultFill() })
             setDraft(null)
           } else {
-            setDraft({ type: 'polygon', points: [...draft.points, pos], cursor: pos })
+            const anchor = draft.points[draft.points.length - 1]
+            const next = ctrlHeld ? snapLineEnd(anchor, pos, true) : pos
+            setDraft({ type: 'polygon', points: [...draft.points, next], cursor: next })
           }
         } else {
           setDraft({ type: 'polygon', points: [pos], cursor: pos })
@@ -331,7 +368,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
         setDraft({ type: 'freehand', points: [pos] })
       }
     },
-    [tool, onTextClick, dimensionEdit, spaceHeld, pan, getPointerPosMm, draft],
+    [tool, onTextClick, dimensionEdit, spaceHeld, pan, getPointerPosMm, draft, ctrlHeld],
   )
 
   const handleMouseMove = useCallback(
@@ -355,7 +392,9 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
       }
 
       if (draft?.type === 'polygon') {
-        setDraft({ ...draft, cursor: pos })
+        const anchor = draft.points[draft.points.length - 1]
+        const cursor = draft.points.length > 0 ? snapLineEnd(anchor, pos, ctrlHeld) : pos
+        setDraft({ ...draft, cursor })
         return
       }
 
@@ -650,15 +689,40 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
             </Group>
 
             <Group x={0} y={0} scaleX={PIXELS_PER_MM} scaleY={PIXELS_PER_MM}>
+              {gridSnapEnabled && (
+                <Group name="snap-grid" listening={false}>
+                  {Array.from({ length: Math.floor(paper.widthMm / gridSizeMm) + 1 }, (_, i) => (
+                    <Line
+                      key={`snap-v-${i}`}
+                      points={[i * gridSizeMm, 0, i * gridSizeMm, paper.heightMm]}
+                      stroke="#93c5fd"
+                      strokeWidth={0.12}
+                    />
+                  ))}
+                  {Array.from({ length: Math.floor(paper.heightMm / gridSizeMm) + 1 }, (_, i) => (
+                    <Line
+                      key={`snap-h-${i}`}
+                      points={[0, i * gridSizeMm, paper.widthMm, i * gridSizeMm]}
+                      stroke="#93c5fd"
+                      strokeWidth={0.12}
+                    />
+                  ))}
+                </Group>
+              )}
               {scene.objects.map((obj: Drawable) => (
                 <DrawableShape
                   key={obj.id}
                   ref={(node) => registerRef(obj.id, node)}
                   object={obj}
                   selected={selectedIds.includes(obj.id)}
-                  interactive={tool === 'select'}
+                  interactive={!spaceHeld && tool === 'select'}
                   isTransforming={transformingId === obj.id}
-                  draggable={tool === 'select' && selectedIds.includes(obj.id) && !dimensionEdit}
+                  draggable={
+                    !spaceHeld &&
+                    tool === 'select' &&
+                    selectedIds.includes(obj.id) &&
+                    !dimensionEdit
+                  }
                   onSelect={selectObject}
                   onTextEdit={onTextEdit}
                   onFocusCanvas={focusCanvas}
@@ -718,7 +782,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
         />
       )}
 
-      {containerRect && tool === 'select' && !dimensionEdit && selectedObject && (
+      {containerRect && tool === 'select' && !dimensionEdit && !suppressOverlays && selectedObject && (
         <>
           {usesTransformer(selectedObject) && (
             <RotationHandle
@@ -757,9 +821,11 @@ export function DrawingCanvas({ onTextClick, onTextEdit }: Props) {
       )}
 
       <span className="canvas-label">
-        {paper.label} ({paper.widthMm} × {paper.heightMm} mm) · {Math.round(zoom * 100)}%
+        {paper.label} ({paper.widthMm} × {paper.heightMm} mm) · {Math.round(zoom * 100)}% · Page{' '}
+        {pageRotation}°
         {spaceHeld ? ' · Pan' : ''}
-        {ctrlHeld ? ' · Ctrl: snap' : ''}
+        {gridSnapEnabled ? ' · Grid snap' : ''}
+        {ctrlHeld ? ' · Ctrl: angle snap' : ''}
       </span>
     </div>
   )

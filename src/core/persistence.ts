@@ -1,6 +1,7 @@
 import type { CanvasSizeId, PageRotation } from './canvas-sizes'
 import { CANVAS_SIZES, DEFAULT_CANVAS_SIZE, pageRotationFromLegacy } from './canvas-sizes'
-import { DEFAULT_FAT_TEXT, DEFAULT_LINE_SPACING } from './scene-model'
+import { DEFAULT_FAT_TEXT, DEFAULT_FONT_FAMILY, DEFAULT_LINE_SPACING } from './scene-model'
+import type { HersheyFontId } from '@/fonts/hershey'
 import type { Drawable, ProjectFile, Scene } from './scene-model'
 
 export function serializeProject(
@@ -50,9 +51,16 @@ function normalizeLoadedObject(value: Drawable): Drawable {
     const text = { ...value }
     if (typeof text.lineSpacing !== 'number') text.lineSpacing = DEFAULT_LINE_SPACING
     if (typeof text.fat !== 'boolean') text.fat = DEFAULT_FAT_TEXT
+    if (typeof text.fontFamily !== 'string') text.fontFamily = DEFAULT_FONT_FAMILY
+    else if (text.fontFamily === 'roman' || text.fontFamily === 'bold') text.fontFamily = 'sans'
+    else if (!isHersheyFontId(text.fontFamily)) text.fontFamily = DEFAULT_FONT_FAMILY
     return text
   }
   return value
+}
+
+function isHersheyFontId(value: string): value is HersheyFontId {
+  return value === 'sans' || value === 'script' || value === 'mono'
 }
 
 function isValidDrawable(value: unknown): value is Drawable {

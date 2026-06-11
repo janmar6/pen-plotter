@@ -58,14 +58,27 @@ export function TextDialog({
     onCancel()
   }
 
+  const submitFromKeyboard = () => {
+    if (!text.trim()) {
+      onCancel()
+      return
+    }
+    if (state.mode === 'place') {
+      onConfirmPlace(state.position, text)
+    } else {
+      onConfirmEdit(state.id, text)
+    }
+    onCancel()
+  }
+
   return (
     <div className="text-dialog-overlay" onClick={onCancel}>
       <form className="text-dialog" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
         <h3>{state.mode === 'edit' ? 'Edit text' : 'Place text'}</h3>
         <p className="text-dialog-pos">
           {state.mode === 'edit'
-            ? `Hershey ${displayFontSize}mm · Enter for new lines`
-            : `Position: ${state.position.x.toFixed(1)}, ${state.position.y.toFixed(1)} mm · Hershey ${displayFontSize}mm`}
+            ? `Hershey ${displayFontSize}mm · Enter for new lines · Ctrl+Enter to update`
+            : `Position: ${state.position.x.toFixed(1)}, ${state.position.y.toFixed(1)} mm · Hershey ${displayFontSize}mm · Ctrl+Enter to place`}
         </p>
         <textarea
           ref={inputRef}
@@ -76,10 +89,13 @@ export function TextDialog({
             if (e.key === 'Escape') {
               e.preventDefault()
               onCancel()
+            } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault()
+              submitFromKeyboard()
             }
           }}
           placeholder="Enter text…"
-          rows={4}
+          rows={14}
           autoFocus
         />
         <div className="text-dialog-actions">
