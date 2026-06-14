@@ -55,9 +55,10 @@ const FILL_PATTERNS: { id: FillPatternId; label: string }[] = [
 
 type ToolbarProps = {
   onEditText?: (id: string, position: { x: number; y: number }, content: string, fontSize: number) => void
+  onImportPng?: (file: File) => void
 }
 
-export function Toolbar({ onEditText }: ToolbarProps) {
+export function Toolbar({ onEditText, onImportPng }: ToolbarProps) {
   const {
     tool,
     fontSize,
@@ -96,6 +97,7 @@ export function Toolbar({ onEditText }: ToolbarProps) {
   const displayFont = selectedText?.fontFamily ?? textFont
   const displayFat = selectedText?.fat ?? fatText
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const pngInputRef = useRef<HTMLInputElement>(null)
 
   const handleLoad = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -391,6 +393,18 @@ export function Toolbar({ onEditText }: ToolbarProps) {
 
       <section className="toolbar-section">
         <h2>Project</h2>
+        <button
+          type="button"
+          className="action-btn action-btn-icon-text"
+          style={{ width: '100%', marginBottom: '0.5rem' }}
+          title="Import PNG as pixel art"
+          onClick={() => pngInputRef.current?.click()}
+        >
+          <span className="action-btn-icon" aria-hidden>
+            ▦
+          </span>
+          Import PNG
+        </button>
         <div className="btn-row">
           <button
             type="button"
@@ -439,6 +453,17 @@ export function Toolbar({ onEditText }: ToolbarProps) {
           accept=".json,application/json"
           hidden
           onChange={handleLoad}
+        />
+        <input
+          ref={pngInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file && onImportPng) onImportPng(file)
+            e.target.value = ''
+          }}
         />
       </section>
 

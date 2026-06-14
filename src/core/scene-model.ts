@@ -67,12 +67,91 @@ export type TextObject = DrawableBase & {
   paths: Point[][]
 }
 
+export type PixelStyleId = 'circle' | 'scribble' | 'hatch' | 'dot' | 'square' | 'square-fill'
+
+/** XDoG line extraction settings for PNG import. */
+export type LineArtSettings = {
+  /** Gaussian sigma — lower = finer lines. */
+  sigma: number
+  /** DoG scale ratio (second blur = sigma × k). */
+  k: number
+  /** Edge threshold — higher = fewer lines. */
+  threshold: number
+  /** Pre-smooth radius — reduces skin texture. 0 = off. */
+  smooth: number
+  /** Path simplification tolerance (mm). */
+  simplify: number
+  /** Drop paths shorter than this (mm). */
+  minLineLength: number
+}
+
+/** Stored so imported line art can be re-edited from the original image. */
+export type LineArtSource = {
+  imageDataUrl: string
+  imageWidth: number
+  imageHeight: number
+  contrast: number
+  brightness: number
+  invert: boolean
+  settings: LineArtSettings
+}
+
+export type LineArt = DrawableBase & {
+  type: 'lineArt'
+  x: number
+  y: number
+  widthMm: number
+  heightMm: number
+  /** Paths in mm relative to (x, y). */
+  paths: Point[][]
+  source?: LineArtSource
+}
+
+/** Stored so imported pixel art can be re-edited from the original image. */
+export type PixelGridSource = {
+  imageDataUrl: string
+  imageWidth: number
+  imageHeight: number
+  ditherEnabled: boolean
+  levels: number
+  contrast: number
+  brightness: number
+  invert: boolean
+}
+
+export type PixelArtStyle = {
+  kind: PixelStyleId
+  /** Min visual size / density as a fraction of cell. */
+  minSize: number
+  /** Max visual size / spacing as a fraction of cell. */
+  maxSize: number
+  /** Hatch line angles (1–8) — darker areas use more angles. */
+  hatchAngles?: number
+  /** @deprecated Loaded for backward compatibility. */
+  hatchAngle?: 'horizontal' | 'vertical' | 'diagonal' | 'cross'
+}
+
+export type PixelGrid = DrawableBase & {
+  type: 'pixelGrid'
+  x: number
+  y: number
+  cellWidthMm: number
+  cellHeightMm: number
+  cols: number
+  rows: number
+  /** Grayscale tone 0–255 per cell, row-major. */
+  cells: number[]
+  style: PixelArtStyle
+  threshold?: number
+  source?: PixelGridSource
+}
+
 export const DEFAULT_FAT_TEXT = false
 export const DEFAULT_FONT_FAMILY = 'sans' as const
 
 export type FillableDrawable = Circle | Rectangle | Polygon
 
-export type Drawable = Line | Polyline | Polygon | Circle | Rectangle | TextObject
+export type Drawable = Line | Polyline | Polygon | Circle | Rectangle | TextObject | PixelGrid | LineArt
 
 export type NewDrawable =
   | Omit<Line, 'id' | 'stroke'>
@@ -81,6 +160,8 @@ export type NewDrawable =
   | Omit<Circle, 'id' | 'stroke'>
   | Omit<Rectangle, 'id' | 'stroke'>
   | Omit<TextObject, 'id' | 'stroke'>
+  | Omit<PixelGrid, 'id' | 'stroke'>
+  | Omit<LineArt, 'id' | 'stroke'>
 
 export type Scene = {
   objects: Drawable[]

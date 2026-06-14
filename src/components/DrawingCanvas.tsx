@@ -14,7 +14,7 @@ import {
   snapToGrid,
   textFromNodeLocalTransform,
 } from '@/core/geometry'
-import type { Drawable, Point, Rectangle } from '@/core/scene-model'
+import type { Drawable, PixelGrid, Point, Rectangle } from '@/core/scene-model'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { handleKeyboardShortcut, useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
 import {
@@ -45,6 +45,8 @@ import { ShapeHandles } from './ShapeHandles'
 type Props = {
   onTextClick: (position: Point) => void
   onTextEdit: (id: string, position: Point, content: string, fontSize: number) => void
+  onPixelGridEdit?: (grid: PixelGrid) => void
+  onLineArtEdit?: (art: LineArt) => void
   suppressOverlays?: boolean
 }
 
@@ -68,7 +70,7 @@ function isPaperBackground(target: Konva.Node): boolean {
   return name === 'paper' || name === 'grid'
 }
 
-export function DrawingCanvas({ onTextClick, onTextEdit, suppressOverlays = false }: Props) {
+export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLineArtEdit, suppressOverlays = false }: Props) {
   const { scene, tool, selectedIds, draft, dimensionEdit, canvasSize, pageRotation, gridSnapEnabled, gridSizeMm } =
     useEditorStore()
   const paper = getPaperDimensions(canvasSize, pageRotation)
@@ -725,6 +727,8 @@ export function DrawingCanvas({ onTextClick, onTextEdit, suppressOverlays = fals
                   }
                   onSelect={selectObject}
                   onTextEdit={onTextEdit}
+                  onPixelGridEdit={onPixelGridEdit}
+                  onLineArtEdit={onLineArtEdit}
                   onFocusCanvas={focusCanvas}
                   onDragStart={handleDragStart}
                   onDragMove={handleDragMove}

@@ -1,4 +1,5 @@
 import { type FillPath, getShapeFillPaths } from './fill-patterns'
+import { expandPixelGrid } from './pixel-art'
 import { transformPoints } from './geometry'
 import type { Drawable, Point } from './scene-model'
 import type { PlotPolyline } from './plot-model'
@@ -114,6 +115,32 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
           })
           .filter((p): p is PlotPolyline => p !== null),
       )
+      break
+    case 'pixelGrid':
+      for (const prim of expandPixelGrid(object)) {
+        switch (prim.type) {
+          case 'circle':
+            if (prim.radius > 0) out.push(circleToPolyline(prim.center, prim.radius))
+            break
+          case 'dot':
+            out.push({ points: [prim.center], closed: false, dot: true })
+            break
+          case 'segment':
+            out.push({ points: [prim.a, prim.b], closed: false })
+            break
+          case 'rect':
+            out.push(rectangleToPolyline(prim.x, prim.y, prim.width, prim.height, 0))
+            break
+        }
+      }
+      break
+    case 'lineArt':
+      for (const path of object.paths) {
+        const points = dedupePoints(
+          path.map((p) => ({ x: p.x + object.x, y: p.y + object.y })),
+        )
+        if (points.length >= 2) out.push({ points, closed: false })
+      }
       break
   }
 

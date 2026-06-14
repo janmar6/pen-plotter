@@ -1,15 +1,23 @@
 import { useCallback, useState } from 'react'
-import type { Point } from '@/core/scene-model'
+import { getPaperDimensions } from '@/core/canvas-sizes'
+import type { LineArt, PixelGrid, Point } from '@/core/scene-model'
 import { textToPaths } from '@/fonts/hershey'
 import { useEditorStore } from '@/hooks/useEditorStore'
-import { addObject, updateTextContent } from '@/store/editor-store'
+import { addObject, updateObject, updateTextContent } from '@/store/editor-store'
 import { DrawingCanvas } from './DrawingCanvas'
+import { PngImportDialog, type PngImportPayload } from './PngImportDialog'
 import { TextDialog, type TextDialogState } from './TextDialog'
 import { Toolbar } from './Toolbar'
 
+type PngDialogState =
+  | { mode: 'import'; file: File }
+  | { mode: 'edit'; object: PixelGrid | LineArt }
+  | null
+
 export function Editor() {
-  const { fontSize, textFont, lineSpacing, fatText } = useEditorStore()
+  const { fontSize, textFont, lineSpacing, fatText, canvasSize, pageRotation } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
+  const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
 
   const handleTextClick = useCallback((position: Point) => {
     setTextDialog({ mode: 'place', position })
@@ -45,14 +53,37 @@ export function Editor() {
     updateTextContent(id, content)
   }, [])
 
+  const handlePngImport = useCallback((payload: PngImportPayload, editId?: string) => {
+    const object = payload.object
+    if (editId) {
+      updateObject(editId, object)
+    } else {
+      addObject(object)
+    }
+  }, [])
+
+  const handlePixelGridEdit = useCallback((grid: PixelGrid) => {
+    if (!grid.source) return
+    setPngDialog({ mode: 'edit', object: grid })
+  }, [])
+
+  const handleLineArtEdit = useCallback((art: LineArt) => {
+    if (!art.source) return
+    setPngDialog({ mode: 'edit', object: art })
+  }, [])
+
+  const paper = getPaperDimensions(canvasSize, pageRotation)
+
   return (
     <div className="editor">
-      <Toolbar onEditText={handleTextEdit} />
+      <Toolbar onEditText={handleTextEdit} onImportPng={(file) => setPngDialog({ mode: 'import', file })} />
       <main className="editor-main">
         <DrawingCanvas
           onTextClick={handleTextClick}
           onTextEdit={handleTextEdit}
-          suppressOverlays={textDialog !== null}
+          onPixelGridEdit={handlePixelGridEdit}
+          onLineArtEdit={handleLineArtEdit}
+          suppressOverlays={textDialog !== null || pngDialog !== null}
         />
       </main>
       <TextDialog
@@ -62,6 +93,24 @@ export function Editor() {
         onConfirmEdit={handleTextConfirmEdit}
         onCancel={() => setTextDialog(null)}
       />
+      {pngDialog?.mode === 'import' && (
+        <PngImportDialog
+          file={pngDialog.file}
+          paperWidthMm={paper.widthMm}
+          paperHeightMm={paper.heightMm}
+          onImport={handlePngImport}
+          onCancel={() => setPngDialog(null)}
+        />
+      )}
+      {pngDialog?.mode === 'edit' && (
+        <PngImportDialog
+          editObject={pngDialog.object}
+          paperWidthMm={paper.widthMm}
+          paperHeightMm={paper.heightMm}
+          onImport={handlePngImport}
+          onCancel={() => setPngDialog(null)}
+        />
+      )}
     </div>
   )
 }

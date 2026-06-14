@@ -44,6 +44,14 @@ export function deserializeProject(
 }
 
 function normalizeLoadedObject(value: Drawable): Drawable {
+  if (value.type === 'pixelGrid') {
+    const grid = value as Drawable & { cellSizeMm?: number }
+    if (typeof grid.cellWidthMm !== 'number' || typeof grid.cellHeightMm !== 'number') {
+      const size = grid.cellSizeMm ?? 1
+      return { ...grid, cellWidthMm: size, cellHeightMm: size }
+    }
+    return grid
+  }
   if (value.type === 'rectangle' && typeof value.rotation !== 'number') {
     return { ...value, rotation: 0 }
   }
@@ -91,6 +99,34 @@ function isValidDrawable(value: unknown): value is Drawable {
         isPoint(obj.position) &&
         typeof obj.fontSize === 'number' &&
         Array.isArray(obj.paths)
+      )
+    case 'pixelGrid':
+      return (
+        typeof obj.x === 'number' &&
+        typeof obj.y === 'number' &&
+        (typeof obj.cellWidthMm === 'number' || typeof (obj as { cellSizeMm?: number }).cellSizeMm === 'number') &&
+        (typeof obj.cellHeightMm === 'number' || typeof (obj as { cellSizeMm?: number }).cellSizeMm === 'number') &&
+        typeof obj.cols === 'number' &&
+        typeof obj.rows === 'number' &&
+        obj.cols > 0 &&
+        obj.rows > 0 &&
+        Array.isArray(obj.cells) &&
+        obj.cells.length === obj.cols * obj.rows &&
+        obj.style &&
+        typeof obj.style.kind === 'string' &&
+        typeof obj.style.minSize === 'number' &&
+        typeof obj.style.maxSize === 'number'
+      )
+    case 'lineArt':
+      return (
+        typeof obj.x === 'number' &&
+        typeof obj.y === 'number' &&
+        typeof obj.widthMm === 'number' &&
+        typeof obj.heightMm === 'number' &&
+        Array.isArray(obj.paths) &&
+        obj.paths.every(
+          (path) => Array.isArray(path) && path.every(isPoint),
+        )
       )
     default:
       return false

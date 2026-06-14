@@ -159,6 +159,24 @@ export function applyRotationDelta(
     case 'polyline':
     case 'polygon':
       return { points: transformPoints(object.points, pivot, deltaDeg, 1, 1) }
+    case 'pixelGrid': {
+      const [origin] = transformPoints([{ x: object.x, y: object.y }], pivot, deltaDeg, 1, 1)
+      return { x: origin.x, y: origin.y }
+    }
+    case 'lineArt': {
+      const worldPaths = object.paths.map((path) =>
+        path.map((p) => ({ x: p.x + object.x, y: p.y + object.y })),
+      )
+      const rotated = worldPaths.map((path) => transformPoints(path, pivot, deltaDeg, 1, 1))
+      const allPts = rotated.flat()
+      const minX = Math.min(...allPts.map((p) => p.x))
+      const minY = Math.min(...allPts.map((p) => p.y))
+      return {
+        x: minX,
+        y: minY,
+        paths: rotated.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
+      }
+    }
     default:
       return {}
   }
@@ -244,6 +262,18 @@ export function getObjectPoints(object: Drawable): Point[] {
       return object.paths.flatMap((path) =>
         path.map((p) => ({ x: p.x + object.position.x, y: p.y + object.position.y })),
       )
+    case 'pixelGrid':
+      return [
+        { x: object.x, y: object.y },
+        {
+          x: object.x + object.cols * object.cellWidthMm,
+          y: object.y + object.rows * object.cellHeightMm,
+        },
+      ]
+    case 'lineArt':
+      return object.paths.flatMap((path) =>
+        path.map((p) => ({ x: p.x + object.x, y: p.y + object.y })),
+      )
   }
 }
 
@@ -295,6 +325,10 @@ export function translateObject(object: Drawable, dx: number, dy: number): Drawa
         ...object,
         position: { x: object.position.x + dx, y: object.position.y + dy },
       }
+    case 'pixelGrid':
+      return { ...object, x: object.x + dx, y: object.y + dy }
+    case 'lineArt':
+      return { ...object, x: object.x + dx, y: object.y + dy }
   }
 }
 
@@ -374,6 +408,41 @@ export function transformObject(
         ...object,
         position: { x: minX, y: minY },
         fontSize: object.fontSize * avgScale,
+        paths: newPaths.map((path) =>
+          path.map((p) => ({ x: p.x - minX, y: p.y - minY })),
+        ),
+      }
+    }
+    case 'pixelGrid': {
+      const uniform = (Math.abs(scaleX) + Math.abs(scaleY)) / 2
+      const [origin] = transformPoints([{ x: object.x, y: object.y }], center, rotationDeg, 1, 1)
+      return {
+        ...object,
+        x: origin.x,
+        y: origin.y,
+        cellWidthMm: object.cellWidthMm * uniform,
+        cellHeightMm: object.cellHeightMm * uniform,
+      }
+    }
+    case 'lineArt': {
+      const worldPaths = object.paths.map((path) =>
+        path.map((p) => ({ x: p.x + object.x, y: p.y + object.y })),
+      )
+      const newPaths = worldPaths.map((path) =>
+        transformPoints(path, center, rotationDeg, scaleX, scaleY),
+      )
+      const allPts = newPaths.flat()
+      if (allPts.length === 0) return object
+      const minX = Math.min(...allPts.map((p) => p.x))
+      const minY = Math.min(...allPts.map((p) => p.y))
+      const maxX = Math.max(...allPts.map((p) => p.x))
+      const maxY = Math.max(...allPts.map((p) => p.y))
+      return {
+        ...object,
+        x: minX,
+        y: minY,
+        widthMm: Math.max(0.1, maxX - minX),
+        heightMm: Math.max(0.1, maxY - minY),
         paths: newPaths.map((path) =>
           path.map((p) => ({ x: p.x - minX, y: p.y - minY })),
         ),

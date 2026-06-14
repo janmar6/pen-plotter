@@ -3,7 +3,8 @@ import { Circle, Group, Line as KonvaLine, Rect } from 'react-konva'
 import type Konva from 'konva'
 import { type FillPath, getShapeFillPaths, rectangleLocalFillPaths } from '@/core/fill-patterns'
 import { getObjectBounds } from '@/core/geometry'
-import type { Drawable, Point } from '@/core/scene-model'
+import { expandPixelGrid } from '@/core/pixel-art'
+import type { Drawable, LineArt, PixelGrid, Point } from '@/core/scene-model'
 import { PEN_VISUAL_WIDTH } from '@/core/scene-model'
 
 type Props = {
@@ -14,6 +15,8 @@ type Props = {
   isTransforming: boolean
   onSelect: (id: string, additive: boolean) => void
   onTextEdit: (id: string, position: Point, content: string, fontSize: number) => void
+  onPixelGridEdit?: (grid: PixelGrid) => void
+  onLineArtEdit?: (art: LineArt) => void
   onFocusCanvas: () => void
   onDragStart: () => void
   onDragMove: (id: string) => void
@@ -21,7 +24,7 @@ type Props = {
 }
 
 export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableShape(
-  { object, selected, interactive, draggable, isTransforming, onSelect, onTextEdit, onFocusCanvas, onDragStart, onDragMove, onDragEnd },
+  { object, selected, interactive, draggable, isTransforming, onSelect, onTextEdit, onPixelGridEdit, onLineArtEdit, onFocusCanvas, onDragStart, onDragMove, onDragEnd },
   ref,
 ) {
   const strokeColor = selected ? '#2563eb' : '#1a1a1a'
@@ -201,6 +204,122 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
               closed
             />
           )}
+        </Group>
+      )
+    }
+
+    case 'pixelGrid': {
+      const primitives = expandPixelGrid(object)
+      return (
+        <Group
+          {...groupProps}
+          onDblClick={
+            interactive && object.source && onPixelGridEdit
+              ? (e: Konva.KonvaEventObject<MouseEvent>) => {
+                  e.cancelBubble = true
+                  onPixelGridEdit(object)
+                }
+              : undefined
+          }
+        >
+          {primitives.map((prim, i) => {
+            switch (prim.type) {
+              case 'circle':
+                return (
+                  <Circle
+                    key={`pg-c-${i}`}
+                    {...lineProps}
+                    x={prim.center.x}
+                    y={prim.center.y}
+                    radius={prim.radius}
+                    fillEnabled={false}
+                    listening={false}
+                  />
+                )
+              case 'dot':
+                return (
+                  <Circle
+                    key={`pg-d-${i}`}
+                    x={prim.center.x}
+                    y={prim.center.y}
+                    radius={0.35}
+                    fill={strokeColor}
+                    strokeEnabled={false}
+                    listening={false}
+                  />
+                )
+              case 'segment':
+                return (
+                  <KonvaLine
+                    key={`pg-s-${i}`}
+                    {...lineProps}
+                    points={[prim.a.x, prim.a.y, prim.b.x, prim.b.y]}
+                    lineCap="round"
+                    listening={false}
+                  />
+                )
+              case 'rect':
+                return (
+                  <Rect
+                    key={`pg-r-${i}`}
+                    {...lineProps}
+                    x={prim.x}
+                    y={prim.y}
+                    width={prim.width}
+                    height={prim.height}
+                    fillEnabled={false}
+                    listening={false}
+                  />
+                )
+            }
+          })}
+          <Rect
+            x={object.x}
+            y={object.y}
+            width={object.cols * object.cellWidthMm}
+            height={object.rows * object.cellHeightMm}
+            fill="rgba(0,0,0,0.001)"
+            strokeEnabled={false}
+            listening={interactive}
+          />
+        </Group>
+      )
+    }
+
+    case 'lineArt': {
+      return (
+        <Group
+          {...groupProps}
+          onDblClick={
+            interactive && object.source && onLineArtEdit
+              ? (e: Konva.KonvaEventObject<MouseEvent>) => {
+                  e.cancelBubble = true
+                  onLineArtEdit(object)
+                }
+              : undefined
+          }
+        >
+          {object.paths.map((path, i) =>
+            path.length >= 2 ? (
+              <KonvaLine
+                key={`la-${i}`}
+                {...lineProps}
+                points={path.flatMap((p) => [object.x + p.x, object.y + p.y])}
+                lineCap="round"
+                lineJoin="round"
+                listening={false}
+              />
+            ) : null,
+          )}
+          <Rect
+            x={object.x}
+            y={object.y}
+            width={object.widthMm}
+            height={object.heightMm}
+            fill="rgba(0,0,0,0.001)"
+            strokeEnabled={false}
+            listening={interactive}
+          />
         </Group>
       )
     }
