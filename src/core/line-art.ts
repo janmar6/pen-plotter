@@ -277,7 +277,7 @@ function scaleImageDataToProc(
   imageData: ImageData,
   maxPx: number,
 ): { data: Uint8ClampedArray; width: number; height: number } {
-  const { width, height, data } = imageData
+  const { width, height } = imageData
   const scale = maxPx / Math.max(width, height)
   if (scale >= 1) {
     return { data: imageData.data, width, height }

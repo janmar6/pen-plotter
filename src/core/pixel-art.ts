@@ -1,6 +1,6 @@
 import type { LineArt, LineArtSettings, PixelArtStyle, PixelGrid, PixelGridSource, Point } from './scene-model'
 import { PEN_VISUAL_WIDTH } from './scene-model'
-import { DEFAULT_LINE_ART_SETTINGS, normalizeLineArtSettings } from './line-art'
+import { normalizeLineArtSettings } from './line-art'
 
 export type ImportStyleId = PixelArtStyle['kind'] | 'lineArt'
 

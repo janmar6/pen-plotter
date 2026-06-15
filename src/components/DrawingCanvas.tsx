@@ -14,7 +14,7 @@ import {
   snapToGrid,
   textFromNodeLocalTransform,
 } from '@/core/geometry'
-import type { Drawable, PixelGrid, Point, Rectangle } from '@/core/scene-model'
+import type { Drawable, LineArt, PixelGrid, Point, Rectangle } from '@/core/scene-model'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { handleKeyboardShortcut, useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
 import {

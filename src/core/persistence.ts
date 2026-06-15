@@ -2,7 +2,7 @@ import type { CanvasSizeId, PageRotation } from './canvas-sizes'
 import { CANVAS_SIZES, DEFAULT_CANVAS_SIZE, pageRotationFromLegacy } from './canvas-sizes'
 import { DEFAULT_FAT_TEXT, DEFAULT_FONT_FAMILY, DEFAULT_LINE_SPACING } from './scene-model'
 import type { HersheyFontId } from '@/fonts/hershey'
-import type { Drawable, ProjectFile, Scene } from './scene-model'
+import type { Drawable, PixelGrid, ProjectFile, Scene } from './scene-model'
 
 export function serializeProject(
   scene: Scene,
@@ -45,7 +45,7 @@ export function deserializeProject(
 
 function normalizeLoadedObject(value: Drawable): Drawable {
   if (value.type === 'pixelGrid') {
-    const grid = value as Drawable & { cellSizeMm?: number }
+    const grid = value as PixelGrid & { cellSizeMm?: number }
     if (typeof grid.cellWidthMm !== 'number' || typeof grid.cellHeightMm !== 'number') {
       const size = grid.cellSizeMm ?? 1
       return { ...grid, cellWidthMm: size, cellHeightMm: size }
@@ -59,9 +59,10 @@ function normalizeLoadedObject(value: Drawable): Drawable {
     const text = { ...value }
     if (typeof text.lineSpacing !== 'number') text.lineSpacing = DEFAULT_LINE_SPACING
     if (typeof text.fat !== 'boolean') text.fat = DEFAULT_FAT_TEXT
-    if (typeof text.fontFamily !== 'string') text.fontFamily = DEFAULT_FONT_FAMILY
-    else if (text.fontFamily === 'roman' || text.fontFamily === 'bold') text.fontFamily = 'sans'
-    else if (!isHersheyFontId(text.fontFamily)) text.fontFamily = DEFAULT_FONT_FAMILY
+    const font = text.fontFamily as string
+    if (typeof font !== 'string') text.fontFamily = DEFAULT_FONT_FAMILY
+    else if (font === 'roman' || font === 'bold') text.fontFamily = 'sans'
+    else if (!isHersheyFontId(font)) text.fontFamily = DEFAULT_FONT_FAMILY
     return text
   }
   return value
