@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
+  applyLineArtPreset,
+  findLineArtPresets,
+  type LineArtPreset,
+} from '@/core/line-art-autotune'
+import {
   captureLineArtSource,
+  normalizeLineArtSettings,
   processLineArt,
   renderLineArtPreview,
 } from '@/core/line-art'
@@ -35,7 +41,7 @@ type Props = {
   onCancel: () => void
 }
 
-const PREVIEW_WIDTH = 400
+const PREVIEW_WIDTH = 460
 
 function defaultStyleForKind(kind: PixelArtStyle['kind']): PixelArtStyle {
   switch (kind) {
@@ -134,7 +140,11 @@ export function PngImportDialog({
   const [previewReady, setPreviewReady] = useState(false)
   const beforeRef = useRef<HTMLCanvasElement>(null)
   const afterRef = useRef<HTMLCanvasElement>(null)
+  const autotuneKeyRef = useRef<string | null>(null)
   const isEdit = editObject != null
+  const [lineArtPresets, setLineArtPresets] = useState<LineArtPreset[]>([])
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null)
+  const [autotuneRunning, setAutotuneRunning] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -174,6 +184,68 @@ export function PngImportDialog({
       cancelled = true
     }
   }, [file, editObject, paperWidthMm, paperHeightMm])
+
+  useEffect(() => {
+    if (!imageData || isEdit || !options || options.importStyle !== 'lineArt') return
+
+    const key = `${imageSize.width}×${imageSize.height}:${file?.name ?? 'image'}`
+    if (autotuneKeyRef.current === key) return
+    autotuneKeyRef.current = key
+
+    let cancelled = false
+    setAutotuneRunning(true)
+    setLineArtPresets([])
+    setSelectedPresetId(null)
+
+    const layout = {
+      widthMm: options.widthMm,
+      heightMm: options.heightMm,
+      originX: options.originX,
+      originY: options.originY,
+    }
+
+    findLineArtPresets(imageData, layout, 6)
+      .then((presets) => {
+        if (cancelled || presets.length === 0) return
+        setLineArtPresets(presets)
+        const initial = presets.find((p) => p.id === 'default') ?? presets[0]
+        setSelectedPresetId(initial.id)
+        setOptions((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...applyLineArtPreset(
+                  {
+                    contrast: prev.contrast,
+                    brightness: prev.brightness,
+                    invert: prev.invert,
+                    lineArt: prev.lineArt,
+                  },
+                  initial,
+                ),
+              }
+            : prev,
+        )
+      })
+      .finally(() => {
+        if (!cancelled) setAutotuneRunning(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    imageData,
+    isEdit,
+    file?.name,
+    imageSize.width,
+    imageSize.height,
+    options?.importStyle,
+    options?.widthMm,
+    options?.heightMm,
+    options?.originX,
+    options?.originY,
+  ])
 
   const isLineArt = options?.importStyle === 'lineArt'
 
@@ -220,11 +292,37 @@ export function PngImportDialog({
   }, [previewPixelGrid, previewLineArt, options, isLineArt])
 
   const patch = (partial: Partial<PngImportOptions>) => {
+    if (isLineArt) setSelectedPresetId(null)
     setOptions((prev) => (prev ? { ...prev, ...partial } : prev))
   }
 
   const patchStyle = (partial: Partial<PixelArtStyle>) => {
     setOptions((prev) => (prev ? { ...prev, style: { ...prev.style, ...partial } } : prev))
+  }
+
+  const patchLineArtSettings = (settings: Partial<LineArtSettings>) => {
+    setSelectedPresetId(null)
+    setOptions((prev) => (prev ? patchLineArt(settings)(prev) : prev))
+  }
+
+  const applyPreset = (preset: LineArtPreset) => {
+    setSelectedPresetId(preset.id)
+    setOptions((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...applyLineArtPreset(
+              {
+                contrast: prev.contrast,
+                brightness: prev.brightness,
+                invert: prev.invert,
+                lineArt: prev.lineArt,
+              },
+              preset,
+            ),
+          }
+        : prev,
+    )
   }
 
   const handleImport = () => {
@@ -291,7 +389,17 @@ export function PngImportDialog({
 
   const setImportStyle = (style: ImportStyleId) => {
     if (style === 'lineArt') {
-      patch({ importStyle: 'lineArt' })
+      autotuneKeyRef.current = null
+      setOptions((prev) =>
+        prev
+          ? {
+              ...prev,
+              importStyle: 'lineArt',
+              contrast: prev.contrast === 1 ? 2 : prev.contrast,
+              lineArt: normalizeLineArtSettings(prev.lineArt),
+            }
+          : prev,
+      )
     } else {
       patch({ importStyle: style, style: defaultStyleForKind(style) })
     }
@@ -337,25 +445,48 @@ export function PngImportDialog({
 
             {isLineArt ? (
               <>
+                {!isEdit && (
+                  <div className="png-import-presets">
+                    {autotuneRunning ? (
+                      <p className="png-import-grid-hint">Analyzing image for best line settings…</p>
+                    ) : lineArtPresets.length > 0 ? (
+                      <>
+                        <p className="png-import-presets-label">Suggested looks — pick one, then fine-tune</p>
+                        <div className="png-import-preset-row">
+                          {lineArtPresets.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              className={`png-import-preset${selectedPresetId === preset.id ? ' active' : ''}`}
+                              onClick={() => applyPreset(preset)}
+                            >
+                              <span className="png-import-preset-name">{preset.label}</span>
+                              <span className="png-import-preset-desc">{preset.description}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                )}
+
+                <div className="png-import-options-grid">
                 <label className="slider-label">
                   Detail (sigma)
                   <div className="range-slider-row">
                     <input
                       type="range"
                       min={40}
-                      max={250}
+                      max={300}
                       step={5}
                       value={Math.round(options.lineArt.sigma * 100)}
                       onChange={(e) =>
-                        setOptions((prev) =>
-                          prev ? patchLineArt({ sigma: parseInt(e.target.value, 10) / 100 })(prev) : prev,
-                        )
+                        patchLineArtSettings({ sigma: parseInt(e.target.value, 10) / 100 })
                       }
                     />
                     <span className="range-slider-value">{options.lineArt.sigma.toFixed(2)}</span>
                   </div>
                 </label>
-                <p className="png-import-grid-hint">Lower = finer lines (eyes, hair strands).</p>
 
                 <label className="slider-label">
                   Scale ratio (k)
@@ -363,13 +494,11 @@ export function PngImportDialog({
                     <input
                       type="range"
                       min={120}
-                      max={240}
+                      max={300}
                       step={5}
                       value={Math.round(options.lineArt.k * 100)}
                       onChange={(e) =>
-                        setOptions((prev) =>
-                          prev ? patchLineArt({ k: parseInt(e.target.value, 10) / 100 })(prev) : prev,
-                        )
+                        patchLineArtSettings({ k: parseInt(e.target.value, 10) / 100 })
                       }
                     />
                     <span className="range-slider-value">{options.lineArt.k.toFixed(2)}</span>
@@ -381,22 +510,37 @@ export function PngImportDialog({
                   <div className="range-slider-row">
                     <input
                       type="range"
-                      min={3}
-                      max={35}
+                      min={1}
+                      max={150}
                       step={1}
-                      value={Math.round(options.lineArt.threshold * 100)}
+                      value={Math.round(options.lineArt.threshold * 1000)}
                       onChange={(e) =>
-                        setOptions((prev) =>
-                          prev
-                            ? patchLineArt({ threshold: parseInt(e.target.value, 10) / 100 })(prev)
-                            : prev,
-                        )
+                        patchLineArtSettings({ threshold: parseInt(e.target.value, 10) / 1000 })
                       }
                     />
-                    <span className="range-slider-value">{options.lineArt.threshold.toFixed(2)}</span>
+                    <span className="range-slider-value">{options.lineArt.threshold.toFixed(3)}</span>
                   </div>
                 </label>
-                <p className="png-import-grid-hint">Higher = fewer lines (less noise).</p>
+
+                <label className="slider-label">
+                  Edge gain
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={50}
+                      max={400}
+                      step={5}
+                      value={Math.round(options.lineArt.edgeGain * 100)}
+                      onChange={(e) =>
+                        patchLineArtSettings({ edgeGain: parseInt(e.target.value, 10) / 100 })
+                      }
+                    />
+                    <span className="range-slider-value">{options.lineArt.edgeGain.toFixed(2)}×</span>
+                  </div>
+                </label>
+                <p className="png-import-grid-hint">
+                  Lower threshold picks up faint edges. Raise edge gain if lines are too weak at minimum.
+                </p>
 
                 <label className="slider-label">
                   Smoothing
@@ -408,15 +552,12 @@ export function PngImportDialog({
                       step={1}
                       value={options.lineArt.smooth}
                       onChange={(e) =>
-                        setOptions((prev) =>
-                          prev ? patchLineArt({ smooth: parseInt(e.target.value, 10) })(prev) : prev,
-                        )
+                        patchLineArtSettings({ smooth: parseInt(e.target.value, 10) })
                       }
                     />
                     <span className="range-slider-value">{options.lineArt.smooth}</span>
                   </div>
                 </label>
-                <p className="png-import-grid-hint">Softens skin texture before edge detection.</p>
 
                 <label className="slider-label">
                   Simplify
@@ -428,11 +569,7 @@ export function PngImportDialog({
                       step={5}
                       value={Math.round(options.lineArt.simplify * 100)}
                       onChange={(e) =>
-                        setOptions((prev) =>
-                          prev
-                            ? patchLineArt({ simplify: parseInt(e.target.value, 10) / 100 })(prev)
-                            : prev,
-                        )
+                        patchLineArtSettings({ simplify: parseInt(e.target.value, 10) / 100 })
                       }
                     />
                     <span className="range-slider-value">{options.lineArt.simplify.toFixed(1)} mm</span>
@@ -449,20 +586,110 @@ export function PngImportDialog({
                       step={1}
                       value={Math.round(options.lineArt.minLineLength * 10)}
                       onChange={(e) =>
-                        setOptions((prev) =>
-                          prev
-                            ? patchLineArt({ minLineLength: parseInt(e.target.value, 10) / 10 })(prev)
-                            : prev,
-                        )
+                        patchLineArtSettings({ minLineLength: parseInt(e.target.value, 10) / 10 })
                       }
                     />
                     <span className="range-slider-value">{options.lineArt.minLineLength.toFixed(1)} mm</span>
                   </div>
                 </label>
 
+                <label className="slider-label">
+                  Contrast
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={25}
+                      max={400}
+                      step={5}
+                      value={Math.round(options.contrast * 100)}
+                      onChange={(e) => patch({ contrast: parseInt(e.target.value, 10) / 100 })}
+                    />
+                    <span className="range-slider-value">{options.contrast.toFixed(1)}×</span>
+                  </div>
+                </label>
+
+                <label className="slider-label">
+                  Brightness
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={-100}
+                      max={100}
+                      step={5}
+                      value={options.brightness}
+                      onChange={(e) => patch({ brightness: parseInt(e.target.value, 10) })}
+                    />
+                    <span className="range-slider-value">{options.brightness}</span>
+                  </div>
+                </label>
+
+                <label className="slider-label">
+                  Gamma
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={40}
+                      max={250}
+                      step={5}
+                      value={Math.round(options.lineArt.gamma * 100)}
+                      onChange={(e) =>
+                        patchLineArtSettings({ gamma: parseInt(e.target.value, 10) / 100 })
+                      }
+                    />
+                    <span className="range-slider-value">{options.lineArt.gamma.toFixed(2)}</span>
+                  </div>
+                </label>
+
+                <label className="slider-label">
+                  Black point
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={0}
+                      max={120}
+                      step={1}
+                      value={options.lineArt.blackPoint}
+                      onChange={(e) =>
+                        patchLineArtSettings({ blackPoint: parseInt(e.target.value, 10) })
+                      }
+                    />
+                    <span className="range-slider-value">{options.lineArt.blackPoint}</span>
+                  </div>
+                </label>
+
+                <label className="slider-label">
+                  White point
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={135}
+                      max={255}
+                      step={1}
+                      value={options.lineArt.whitePoint}
+                      onChange={(e) =>
+                        patchLineArtSettings({ whitePoint: parseInt(e.target.value, 10) })
+                      }
+                    />
+                    <span className="range-slider-value">{options.lineArt.whitePoint}</span>
+                  </div>
+                </label>
+                <p className="png-import-grid-hint">
+                  Gamma below 1 = lighter midtones; above 1 = darker. Black/white point narrows tones before edge detection.
+                </p>
+
+                <label className="slider-label png-import-options-span">
+                  <input
+                    type="checkbox"
+                    checked={options.invert}
+                    onChange={(e) => patch({ invert: e.target.checked })}
+                  />
+                  Invert
+                </label>
+
                 {lineCount > 0 && (
-                  <p className="png-import-grid-hint">{lineCount} paths detected</p>
+                  <p className="png-import-grid-hint png-import-options-span">{lineCount} paths detected</p>
                 )}
+                </div>
               </>
             ) : (
               <>
@@ -552,44 +779,48 @@ export function PngImportDialog({
               </>
             )}
 
-            <label className="slider-label">
-              Contrast
-              <div className="range-slider-row">
-                <input
-                  type="range"
-                  min={50}
-                  max={200}
-                  step={5}
-                  value={Math.round(options.contrast * 100)}
-                  onChange={(e) => patch({ contrast: parseInt(e.target.value, 10) / 100 })}
-                />
-                <span className="range-slider-value">{options.contrast.toFixed(1)}×</span>
-              </div>
-            </label>
+            {!isLineArt && (
+              <>
+                <label className="slider-label">
+                  Contrast
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={50}
+                      max={200}
+                      step={5}
+                      value={Math.round(options.contrast * 100)}
+                      onChange={(e) => patch({ contrast: parseInt(e.target.value, 10) / 100 })}
+                    />
+                    <span className="range-slider-value">{options.contrast.toFixed(1)}×</span>
+                  </div>
+                </label>
 
-            <label className="slider-label">
-              Brightness
-              <div className="range-slider-row">
-                <input
-                  type="range"
-                  min={-80}
-                  max={80}
-                  step={5}
-                  value={options.brightness}
-                  onChange={(e) => patch({ brightness: parseInt(e.target.value, 10) })}
-                />
-                <span className="range-slider-value">{options.brightness}</span>
-              </div>
-            </label>
+                <label className="slider-label">
+                  Brightness
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={-80}
+                      max={80}
+                      step={5}
+                      value={options.brightness}
+                      onChange={(e) => patch({ brightness: parseInt(e.target.value, 10) })}
+                    />
+                    <span className="range-slider-value">{options.brightness}</span>
+                  </div>
+                </label>
 
-            <label className="slider-label">
-              <input
-                type="checkbox"
-                checked={options.invert}
-                onChange={(e) => patch({ invert: e.target.checked })}
-              />
-              Invert
-            </label>
+                <label className="slider-label">
+                  <input
+                    type="checkbox"
+                    checked={options.invert}
+                    onChange={(e) => patch({ invert: e.target.checked })}
+                  />
+                  Invert
+                </label>
+              </>
+            )}
           </div>
         </div>
 
@@ -597,8 +828,12 @@ export function PngImportDialog({
           <button type="button" onClick={onCancel}>
             Cancel
           </button>
-          <button type="submit" className="primary">
-            {isEdit ? 'Apply' : 'Import'}
+          <button
+            type="submit"
+            className="primary"
+            disabled={isLineArt && autotuneRunning && !isEdit}
+          >
+            {isEdit ? 'Apply' : autotuneRunning && isLineArt ? 'Analyzing…' : 'Import'}
           </button>
         </div>
       </form>

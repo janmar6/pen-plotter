@@ -1,6 +1,6 @@
 import type { LineArt, LineArtSettings, PixelArtStyle, PixelGrid, PixelGridSource, Point } from './scene-model'
 import { PEN_VISUAL_WIDTH } from './scene-model'
-import { DEFAULT_LINE_ART_SETTINGS } from './line-art'
+import { DEFAULT_LINE_ART_SETTINGS, normalizeLineArtSettings } from './line-art'
 
 export type ImportStyleId = PixelArtStyle['kind'] | 'lineArt'
 
@@ -675,7 +675,7 @@ export function defaultImportOptions(
   const { cols, rows } = computeGridFromDensity(DEFAULT_GRID_DENSITY, imageWidth, imageHeight)
 
   return {
-    importStyle: 'circle',
+    importStyle: 'lineArt',
     cols,
     rows,
     widthMm,
@@ -684,11 +684,11 @@ export function defaultImportOptions(
     originY: margin + (maxH - heightMm) / 2,
     ditherEnabled: false,
     levels: 5,
-    contrast: 1,
+    contrast: 2,
     brightness: 0,
     invert: false,
     threshold: TONE_SKIP,
-    lineArt: { ...DEFAULT_LINE_ART_SETTINGS },
+    lineArt: normalizeLineArtSettings(),
     style: {
       kind: 'circle',
       minSize: 0.12,
@@ -758,7 +758,7 @@ export function importOptionsFromLineArt(art: LineArt): PngImportOptions {
     brightness: source?.brightness ?? 0,
     invert: source?.invert ?? false,
     style: { kind: 'circle', minSize: 0.12, maxSize: 0.42 },
-    lineArt: source?.settings ? { ...source.settings } : { ...DEFAULT_LINE_ART_SETTINGS },
+    lineArt: normalizeLineArtSettings(source?.settings),
     threshold: TONE_SKIP,
   }
 }
@@ -781,7 +781,7 @@ export function importOptionsFromGrid(grid: PixelGrid): PngImportOptions {
     brightness: source?.brightness ?? 0,
     invert: source?.invert ?? false,
     style: grid.style,
-    lineArt: { ...DEFAULT_LINE_ART_SETTINGS },
+    lineArt: normalizeLineArtSettings(),
     threshold: grid.threshold ?? TONE_SKIP,
   }
 }

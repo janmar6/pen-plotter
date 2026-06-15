@@ -83,6 +83,14 @@ export type LineArtSettings = {
   simplify: number
   /** Drop paths shorter than this (mm). */
   minLineLength: number
+  /** Midtone gamma after levels (1 = linear). */
+  gamma: number
+  /** Input levels — shadows clipped to black (0–255). */
+  blackPoint: number
+  /** Input levels — highlights clipped to white (0–255). */
+  whitePoint: number
+  /** Multiplier on edge strength before thresholding. */
+  edgeGain: number
 }
 
 /** Stored so imported line art can be re-edited from the original image. */

@@ -18,12 +18,20 @@ export type LineArtProcessInput = LineArtLayout & {
 const MAX_PROC_PX = 480
 
 export const DEFAULT_LINE_ART_SETTINGS: LineArtSettings = {
-  sigma: 1,
-  k: 1.6,
-  threshold: 0.12,
+  sigma: 1.4,
+  k: 2.1,
+  threshold: 0.03,
   smooth: 1,
-  simplify: 0.6,
-  minLineLength: 1.2,
+  simplify: 1.2,
+  minLineLength: 1.5,
+  gamma: 1,
+  blackPoint: 0,
+  whitePoint: 255,
+  edgeGain: 1,
+}
+
+export function normalizeLineArtSettings(partial?: Partial<LineArtSettings>): LineArtSettings {
+  return { ...DEFAULT_LINE_ART_SETTINGS, ...partial }
 }
 
 function clamp01(v: number): number {
@@ -41,17 +49,26 @@ function buildGrayscale(
   contrast: number,
   brightness: number,
   invert: boolean,
+  gamma: number,
+  blackPoint: number,
+  whitePoint: number,
 ): Float32Array {
+  const bp = Math.max(0, Math.min(254, blackPoint))
+  const wp = Math.max(bp + 1, Math.min(255, whitePoint))
+  const span = wp - bp
+  const g = Math.max(0.2, Math.min(3, gamma))
+
   const out = new Float32Array(width * height)
   for (let i = 0; i < width * height; i++) {
     const o = i * 4
     const alpha = data[o + 3] / 255
     const r = data[o] * alpha + 255 * (1 - alpha)
-    const g = data[o + 1] * alpha + 255 * (1 - alpha)
+    const gch = data[o + 1] * alpha + 255 * (1 - alpha)
     const b = data[o + 2] * alpha + 255 * (1 - alpha)
-    let lum = clampTone(0.299 * r + 0.587 * g + 0.114 * b)
+    let lum = clampTone(0.299 * r + 0.587 * gch + 0.114 * b)
     lum = clampTone((lum - 128) * contrast + 128 + brightness)
-    const norm = lum / 255
+    let norm = clamp01((lum - bp) / span)
+    norm = Math.pow(norm, g)
     out[i] = invert ? 1 - norm : norm
   }
   return out
@@ -148,10 +165,11 @@ function computeDog(
   return out
 }
 
-function binarizeEdges(dog: Float32Array, threshold: number): Uint8Array {
+function binarizeEdges(dog: Float32Array, threshold: number, edgeGain: number): Uint8Array {
   const out = new Uint8Array(dog.length)
+  const gain = Math.max(0.1, edgeGain)
   for (let i = 0; i < dog.length; i++) {
-    if (-dog[i] >= threshold) out[i] = 1
+    if (-dog[i] * gain >= threshold) out[i] = 1
   }
   return out
 }
@@ -280,20 +298,59 @@ function scaleImageDataToProc(
   return { data: scaled.data, width: procW, height: procH }
 }
 
-export function processLineArt(
+function edgesFromInput(
   imageData: ImageData,
   input: LineArtProcessInput,
-): Omit<LineArt, 'id' | 'stroke'> {
-  const { width: procW, height: procH, data } = scaleImageDataToProc(imageData, MAX_PROC_PX)
-  const { settings, contrast, brightness, invert, widthMm, heightMm, originX, originY } = input
+  maxPx: number,
+): { edges: Uint8Array; procW: number; procH: number; settings: LineArtSettings } {
+  const { width: procW, height: procH, data } = scaleImageDataToProc(imageData, maxPx)
+  const { settings: rawSettings, contrast, brightness, invert } = input
+  const settings = normalizeLineArtSettings(rawSettings)
 
-  let gray = buildGrayscale(data, procW, procH, contrast, brightness, invert)
+  let gray = buildGrayscale(
+    data,
+    procW,
+    procH,
+    contrast,
+    brightness,
+    invert,
+    settings.gamma,
+    settings.blackPoint,
+    settings.whitePoint,
+  )
   if (settings.smooth > 0) {
     gray = boxBlur(gray, procW, procH, Math.round(settings.smooth))
   }
 
   const dog = computeDog(gray, procW, procH, settings.sigma, settings.k)
-  const edges = binarizeEdges(dog, settings.threshold)
+  const edges = binarizeEdges(dog, settings.threshold, settings.edgeGain)
+  return { edges, procW, procH, settings }
+}
+
+export function measureLineArtCandidate(
+  imageData: ImageData,
+  input: LineArtProcessInput,
+  maxPx = 200,
+): { edgeCoverage: number; edgeCount: number } {
+  const { edges } = edgesFromInput(imageData, input, maxPx)
+  let edgeCount = 0
+  for (let i = 0; i < edges.length; i++) {
+    if (edges[i]) edgeCount++
+  }
+  return { edgeCoverage: edgeCount / edges.length, edgeCount }
+}
+
+export function processLineArt(
+  imageData: ImageData,
+  input: LineArtProcessInput,
+): Omit<LineArt, 'id' | 'stroke'> {
+  const { widthMm, heightMm, originX, originY } = input
+  const settings = normalizeLineArtSettings(input.settings)
+  const { edges, procW, procH } = edgesFromInput(
+    imageData,
+    { ...input, settings },
+    MAX_PROC_PX,
+  )
 
   const mmPerPxX = widthMm / procW
   const mmPerPxY = heightMm / procH
@@ -342,7 +399,7 @@ export function captureLineArtSource(
     contrast: input.contrast,
     brightness: input.brightness,
     invert: input.invert,
-    settings: { ...input.settings },
+    settings: normalizeLineArtSettings(input.settings),
   }
 }
 
