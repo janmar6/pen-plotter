@@ -3,6 +3,7 @@ import type Konva from 'konva'
 import { distance, formatMm, snapLineEnd } from '@/core/geometry'
 import type { Drawable, Point } from '@/core/scene-model'
 import { beginGesture, endGesture, updateObjectLive } from '@/store/editor-store'
+import { useColorScheme } from '@/hooks/useColorScheme'
 
 const HANDLE_RADIUS = 1.2
 
@@ -14,11 +15,13 @@ type Props = {
 function EndpointHandle({
   x,
   y,
+  canvasTheme,
   onDrag,
   onDragEnd,
 }: {
   x: number
   y: number
+  canvasTheme: { accent: string; ink: string }
   onDrag: (pos: Point, node: Konva.Circle) => void
   onDragEnd?: () => void
 }) {
@@ -27,8 +30,8 @@ function EndpointHandle({
       x={x}
       y={y}
       radius={HANDLE_RADIUS}
-      fill="#2563eb"
-      stroke="#fff"
+      fill={canvasTheme.accent}
+      stroke={canvasTheme.ink}
       strokeWidth={0.3}
       draggable
       onMouseDown={(e) => { e.cancelBubble = true }}
@@ -46,6 +49,8 @@ function EndpointHandle({
 }
 
 export function ShapeHandles({ object, ctrlHeld }: Props) {
+  const { canvasTheme } = useColorScheme()
+
   if (object.type === 'line') {
     const len = distance(object.start, object.end)
     const midX = (object.start.x + object.end.x) / 2
@@ -58,11 +63,12 @@ export function ShapeHandles({ object, ctrlHeld }: Props) {
           y={midY - 4}
           text={formatMm(len)}
           fontSize={3}
-          fill="#2563eb"
+          fill={canvasTheme.accent}
           offsetX={formatMm(len).length * 0.75}
           listening={false}
         />
         <EndpointHandle
+          canvasTheme={canvasTheme}
           x={object.start.x}
           y={object.start.y}
           onDrag={(pos, node) => {
@@ -72,6 +78,7 @@ export function ShapeHandles({ object, ctrlHeld }: Props) {
           }}
         />
         <EndpointHandle
+          canvasTheme={canvasTheme}
           x={object.end.x}
           y={object.end.y}
           onDrag={(pos, node) => {
@@ -93,11 +100,12 @@ export function ShapeHandles({ object, ctrlHeld }: Props) {
           y={object.center.y - object.radius - 4}
           text={`⌀ ${formatMm(diameter)}`}
           fontSize={3}
-          fill="#2563eb"
+          fill={canvasTheme.accent}
           offsetX={formatMm(diameter).length * 0.85}
           listening={false}
         />
         <EndpointHandle
+        canvasTheme={canvasTheme}
         x={object.center.x + object.radius}
         y={object.center.y}
         onDrag={(_pos, node) => {

@@ -6,6 +6,7 @@ import { getObjectBounds } from '@/core/geometry'
 import { expandPixelGrid } from '@/core/pixel-art'
 import type { Drawable, LineArt, PixelGrid, Point } from '@/core/scene-model'
 import { PEN_VISUAL_WIDTH } from '@/core/scene-model'
+import { useColorScheme } from '@/hooks/useColorScheme'
 
 type Props = {
   object: Drawable
@@ -27,7 +28,8 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
   { object, selected, interactive, draggable, isTransforming, onSelect, onTextEdit, onPixelGridEdit, onLineArtEdit, onFocusCanvas, onDragStart, onDragMove, onDragEnd },
   ref,
 ) {
-  const strokeColor = selected ? '#2563eb' : '#1a1a1a'
+  const { canvasTheme } = useColorScheme()
+  const strokeColor = selected ? canvasTheme.accent : canvasTheme.ink
   const hideOutline = 'fill' in object && object.fill?.hideOutline === true
 
   const groupProps = {
@@ -279,7 +281,9 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
             width={object.cols * object.cellWidthMm}
             height={object.rows * object.cellHeightMm}
             fill="rgba(0,0,0,0.001)"
-            strokeEnabled={false}
+            stroke={selected ? canvasTheme.accent : undefined}
+            strokeWidth={selected ? 0.25 : 0}
+            dash={selected ? [1, 0.8] : undefined}
             listening={interactive}
           />
         </Group>
@@ -317,7 +321,9 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
             width={object.widthMm}
             height={object.heightMm}
             fill="rgba(0,0,0,0.001)"
-            strokeEnabled={false}
+            stroke={selected ? canvasTheme.accent : undefined}
+            strokeWidth={selected ? 0.25 : 0}
+            dash={selected ? [1, 0.8] : undefined}
             listening={interactive}
           />
         </Group>

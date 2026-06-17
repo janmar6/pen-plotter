@@ -32,7 +32,7 @@ import {
   updateObjectLive,
   type DraftShape,
 } from '@/store/editor-store'
-import { PIXELS_PER_MM } from './canvas-utils'
+import { PIXELS_PER_MM, computeFitView } from './canvas-utils'
 import { DimensionOverlay } from './DimensionOverlay'
 import { DraftShapePreview } from './DraftShape'
 import { DrawableShape } from './DrawableShape'
@@ -41,6 +41,7 @@ import { InlineLineDimension } from './InlineLineDimension'
 import { InlineRectangleDimension } from './InlineRectangleDimension'
 import { RotationHandle } from './RotationHandle'
 import { ShapeHandles } from './ShapeHandles'
+import { useColorScheme } from '@/hooks/useColorScheme'
 
 type Props = {
   onTextClick: (position: Point) => void
@@ -55,7 +56,9 @@ function usesTransformer(object: Drawable | null): boolean {
     object?.type === 'text' ||
     object?.type === 'polyline' ||
     object?.type === 'polygon' ||
-    object?.type === 'rectangle'
+    object?.type === 'rectangle' ||
+    object?.type === 'pixelGrid' ||
+    object?.type === 'lineArt'
   )
 }
 
@@ -71,6 +74,7 @@ function isPaperBackground(target: Konva.Node): boolean {
 }
 
 export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLineArtEdit, suppressOverlays = false }: Props) {
+  const { canvasTheme } = useColorScheme()
   const { scene, tool, selectedIds, draft, dimensionEdit, canvasSize, pageRotation, gridSnapEnabled, gridSizeMm } =
     useEditorStore()
   const paper = getPaperDimensions(canvasSize, pageRotation)
@@ -85,7 +89,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   const [pan, setPan] = useState({ x: 60, y: 60 })
   const [isPanning, setIsPanning] = useState(false)
   const [containerRect, setContainerRect] = useState<DOMRect | null>(null)
-  const [viewportSize, setViewportSize] = useState({ w: 800, h: 600 })
+  const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 })
   const [transformingId, setTransformingId] = useState<string | null>(null)
   const [transformPreview, setTransformPreview] = useState<Rectangle | null>(null)
 
@@ -107,6 +111,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   const panRef = useRef(pan)
   panRef.current = pan
   const transformNodeStart = useRef<{ x: number; y: number; rotation: number } | null>(null)
+  const lastPaperFitKey = useRef<string | null>(null)
 
   const selectedObject = selectedIds.length === 1
     ? scene.objects.find((o) => o.id === selectedIds[0]) ?? null
@@ -150,6 +155,20 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
       window.removeEventListener('scroll', update, true)
     }
   }, [])
+
+  useLayoutEffect(() => {
+    if (viewportSize.w <= 0 || viewportSize.h <= 0) return
+
+    const paperFitKey = `${canvasSize}:${pageRotation}`
+    if (lastPaperFitKey.current === paperFitKey) return
+
+    const fit = computeFitView(viewportSize.w, viewportSize.h, paperW, paperH)
+    if (!fit) return
+
+    setZoom(fit.zoom)
+    setPan(fit.pan)
+    lastPaperFitKey.current = paperFitKey
+  }, [canvasSize, pageRotation, viewportSize.w, viewportSize.h, paperW, paperH])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -648,7 +667,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         onMousemove={handleMouseMove}
         onMouseup={handleMouseUp}
         onMouseLeave={(e) => handleMouseUp(e)}
-        style={{ background: '#cbd5e1', cursor }}
+        style={{ background: canvasTheme.desk, cursor }}
       >
         <Layer>
           <Group ref={cameraRef} x={pan.x} y={pan.y} scaleX={zoom} scaleY={zoom}>
@@ -658,10 +677,11 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
               y={0}
               width={paperW}
               height={paperH}
-              fill="#ffffff"
-              shadowColor="#000"
-              shadowBlur={12}
-              shadowOpacity={0.12}
+              fill={canvasTheme.paper}
+              shadowColor={canvasTheme.paperShadow}
+              shadowBlur={0}
+              shadowOffset={{ x: 4, y: 4 }}
+              shadowOpacity={1}
               onMouseDown={handleBackgroundMouseDown}
             />
 
@@ -669,14 +689,14 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
               <Line
                 points={[0, 0, paperW, 0, paperW, paperH, 0, paperH]}
                 closed
-                stroke="#e2e8f0"
+                stroke={canvasTheme.gridMajor}
                 strokeWidth={1}
               />
               {Array.from({ length: Math.floor(paper.widthMm / 10) + 1 }, (_, i) => (
                 <Line
                   key={`v-${i}`}
                   points={[i * 10 * PIXELS_PER_MM, 0, i * 10 * PIXELS_PER_MM, paperH]}
-                  stroke="#f1f5f9"
+                  stroke={canvasTheme.gridMinor}
                   strokeWidth={1}
                 />
               ))}
@@ -684,7 +704,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
                 <Line
                   key={`h-${i}`}
                   points={[0, i * 10 * PIXELS_PER_MM, paperW, i * 10 * PIXELS_PER_MM]}
-                  stroke="#f1f5f9"
+                  stroke={canvasTheme.gridMinor}
                   strokeWidth={1}
                 />
               ))}
@@ -697,7 +717,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
                     <Line
                       key={`snap-v-${i}`}
                       points={[i * gridSizeMm, 0, i * gridSizeMm, paper.heightMm]}
-                      stroke="#93c5fd"
+                      stroke={canvasTheme.snapGrid}
                       strokeWidth={0.12}
                     />
                   ))}
@@ -705,7 +725,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
                     <Line
                       key={`snap-h-${i}`}
                       points={[0, i * gridSizeMm, paper.widthMm, i * gridSizeMm]}
-                      stroke="#93c5fd"
+                      stroke={canvasTheme.snapGrid}
                       strokeWidth={0.12}
                     />
                   ))}
@@ -748,8 +768,8 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
                   y={marqueeRect.minY}
                   width={marqueeRect.maxX - marqueeRect.minX}
                   height={marqueeRect.maxY - marqueeRect.minY}
-                  fill="rgba(37, 99, 235, 0.08)"
-                  stroke="#2563eb"
+                  fill="rgba(255, 68, 51, 0.1)"
+                  stroke={canvasTheme.accent}
                   strokeWidth={0.3}
                   listening={false}
                 />
@@ -758,7 +778,12 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
               <Transformer
                 ref={transformerRef}
                 rotateEnabled={false}
-                keepRatio={ctrlHeld || selectedObject?.type === 'text'}
+                borderStroke={canvasTheme.accent}
+                anchorFill={canvasTheme.accent}
+                anchorStroke={canvasTheme.ink}
+                anchorSize={8}
+                anchorCornerRadius={0}
+                keepRatio={ctrlHeld || selectedObject?.type === 'text' || selectedObject?.type === 'pixelGrid' || selectedObject?.type === 'lineArt'}
                 enabledAnchors={
                   selectedObject?.type === 'text'
                     ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']

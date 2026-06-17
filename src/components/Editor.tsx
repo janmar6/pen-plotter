@@ -15,7 +15,7 @@ type PngDialogState =
   | null
 
 export function Editor() {
-  const { fontSize, textFont, lineSpacing, fatText, canvasSize, pageRotation } = useEditorStore()
+  const { fontSize, textFont, lineSpacing, canvasSize, pageRotation } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
 
@@ -32,7 +32,7 @@ export function Editor() {
 
   const handleTextConfirmPlace = useCallback(
     (position: Point, content: string) => {
-      const paths = textToPaths(content, fontSize, lineSpacing, fatText, textFont)
+      const paths = textToPaths(content, fontSize, lineSpacing, false, textFont)
       if (paths.length > 0) {
         addObject({
           type: 'text',
@@ -41,12 +41,12 @@ export function Editor() {
           fontSize,
           fontFamily: textFont,
           lineSpacing,
-          fat: fatText,
+          fat: false,
           paths,
         })
       }
     },
-    [fontSize, textFont, lineSpacing, fatText],
+    [fontSize, textFont, lineSpacing],
   )
 
   const handleTextConfirmEdit = useCallback((id: string, content: string) => {
