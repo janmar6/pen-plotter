@@ -1,0 +1,294 @@
+import type { CanvasSizeId, PageRotation } from './canvas-sizes'
+import { getPaperDimensions } from './canvas-sizes'
+import { NEPTUNE4_PEN, NEPTUNE4_PEN_PLACEMENT } from './gcode/machine-profiles'
+import {
+  computePlacementMargins,
+  paperToNozzle,
+} from './machine-transform'
+import { drawableToTaggedPolylines, type PlotPolylineRole } from './normalize-paths'
+import type { PlotCompileOptions } from './plot-pipeline'
+import type { MachineProfile, PlotMove, PlotPlacement, PlotPolyline } from './plot-model'
+import { planStrokes } from './stroke-planner'
+import type { Drawable, Scene } from './scene-model'
+import type { FillPatternId } from './fill-patterns'
+import { computeMoveTimings, type MoveTiming } from './plot-timing'
+
+export type PreviewSegment = {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  pen: 'up' | 'down'
+  layerId: string
+  moveIndex: number
+}
+
+export type PlotPreviewLayer = {
+  id: string
+  objectId: string
+  label: string
+  objectType: Drawable['type']
+  role: PlotPolylineRole
+  moveStartIndex: number
+  moveEndIndex: number
+  moveCount: number
+  durationSec: number
+  startSec: number
+  endSec: number
+  /** Reserved for future manual reorder / pause points. */
+  order: number
+}
+
+export type PlotPreviewPlan = {
+  profile: MachineProfile
+  placement: PlotPlacement
+  bedWidthMm: number
+  bedHeightMm: number
+  paper: { widthMm: number; heightMm: number; label: string }
+  /** Paper on bed (pen-tip coordinates, front-left origin). */
+  paperOnBed: { x: number; y: number; width: number; height: number }
+  penOffset: { x: number; y: number }
+  moves: PlotMove[]
+  segments: PreviewSegment[]
+  layers: PlotPreviewLayer[]
+  moveTimings: MoveTiming[]
+  totalDurationSec: number
+  bounds: { minX: number; minY: number; maxX: number; maxY: number }
+  warnings: string[]
+}
+
+const ROLE_ORDER: PlotPolylineRole[] = ['outline', 'content', 'fill']
+
+const FILL_LABELS: Record<FillPatternId, string> = {
+  none: '',
+  dots: 'dots',
+  hex: 'hex dots',
+  hexLines: 'hex lines',
+  square: 'square grid',
+  circles: 'circles',
+  labyrinth: 'labyrinth',
+}
+
+function roleSortKey(role: PlotPolylineRole): number {
+  const i = ROLE_ORDER.indexOf(role)
+  return i >= 0 ? i : ROLE_ORDER.length
+}
+
+function baseObjectLabel(object: Drawable): string {
+  switch (object.type) {
+    case 'line':
+      return 'Line'
+    case 'polyline':
+      return 'Freehand'
+    case 'circle':
+      return 'Circle'
+    case 'rectangle':
+      return 'Rectangle'
+    case 'polygon':
+      return 'Polygon'
+    case 'text': {
+      const snippet = object.content.replace(/\s+/g, ' ').trim().slice(0, 22)
+      return snippet ? `Text · ${snippet}${object.content.length > 22 ? '…' : ''}` : 'Text'
+    }
+    case 'pixelGrid':
+      return 'Imported PNG'
+    case 'lineArt':
+      return 'Imported PNG · line art'
+  }
+}
+
+function roleLayerLabel(object: Drawable, role: PlotPolylineRole): string {
+  const base = baseObjectLabel(object)
+  if (role === 'outline') return `${base} · outline`
+  if (role === 'fill') {
+    const pattern = 'fill' in object && object.fill?.pattern
+    const fillName =
+      pattern && pattern !== 'none' ? FILL_LABELS[pattern as FillPatternId] : 'pattern'
+    return `${base} · ${fillName} fill`
+  }
+  return base
+}
+
+/** @deprecated use roleLayerLabel */
+export function getObjectPreviewLabel(object: Drawable): string {
+  return baseObjectLabel(object)
+}
+
+function movesToSegments(moves: PlotMove[], layerId: string, startIndex: number): PreviewSegment[] {
+  const segments: PreviewSegment[] = []
+  for (let i = 1; i < moves.length; i++) {
+    const prev = moves[i - 1]
+    const curr = moves[i]
+    segments.push({
+      x1: prev.x,
+      y1: prev.y,
+      x2: curr.x,
+      y2: curr.y,
+      pen: curr.pen,
+      layerId,
+      moveIndex: startIndex + i,
+    })
+  }
+  return segments
+}
+
+function groupTaggedByRole(
+  tagged: ReturnType<typeof drawableToTaggedPolylines>,
+): Map<PlotPolylineRole, PlotPolyline[]> {
+  const groups = new Map<PlotPolylineRole, PlotPolyline[]>()
+  for (const poly of tagged) {
+    const list = groups.get(poly.role) ?? []
+    list.push({ points: poly.points, closed: poly.closed, dot: poly.dot })
+    groups.set(poly.role, list)
+  }
+  return groups
+}
+
+export function compileSceneToPreviewPlan(
+  scene: Scene,
+  canvasSize: CanvasSizeId,
+  pageRotation: PageRotation,
+  options: PlotCompileOptions = {},
+): PlotPreviewPlan {
+  const profile = options.profile ?? NEPTUNE4_PEN
+  const placement = options.placement ?? NEPTUNE4_PEN_PLACEMENT
+  const paper = getPaperDimensions(canvasSize, pageRotation)
+  const { marginX, marginY } = computePlacementMargins(
+    profile,
+    paper.widthMm,
+    paper.heightMm,
+    placement,
+  )
+
+  const warnings: string[] = []
+  if (paper.widthMm > profile.bedWidthMm || paper.heightMm > profile.bedHeightMm) {
+    warnings.push(
+      `Paper (${paper.widthMm}×${paper.heightMm} mm) exceeds bed (${profile.bedWidthMm}×${profile.bedHeightMm} mm).`,
+    )
+  }
+
+  const layers: PlotPreviewLayer[] = []
+  const allMoves: PlotMove[] = []
+  const allSegments: PreviewSegment[] = []
+  let moveCursor = 0
+
+  for (const object of scene.objects) {
+    const tagged = drawableToTaggedPolylines(object)
+    if (tagged.length === 0) continue
+
+    const roleGroups = groupTaggedByRole(tagged)
+    const roles = [...roleGroups.keys()].sort(
+      (a, b) => roleSortKey(a) - roleSortKey(b),
+    )
+
+    for (const role of roles) {
+      const polylines = (roleGroups.get(role) ?? []).map(({ points, closed, dot }) => ({
+        points: points.map((p) => paperToNozzle(p, paper.heightMm, marginX, marginY, profile)),
+        closed,
+        dot,
+      }))
+
+      const layerPlan = planStrokes(polylines, profile, [])
+      if (layerPlan.moves.length === 0) continue
+
+      const layerId = `${object.id}:${role}`
+      const moveStartIndex = moveCursor
+      const moveEndIndex = moveCursor + layerPlan.moves.length - 1
+
+      layers.push({
+        id: layerId,
+        objectId: object.id,
+        label: roleLayerLabel(object, role),
+        objectType: object.type,
+        role,
+        moveStartIndex,
+        moveEndIndex,
+        moveCount: layerPlan.moves.length,
+        durationSec: 0,
+        startSec: 0,
+        endSec: 0,
+        order: layers.length,
+      })
+
+      allSegments.push(...movesToSegments(layerPlan.moves, layerId, moveStartIndex))
+      allMoves.push(...layerPlan.moves)
+      moveCursor += layerPlan.moves.length
+    }
+  }
+
+  const bounds =
+    allMoves.length > 0
+      ? allMoves.reduce(
+          (b, m) => ({
+            minX: Math.min(b.minX, m.x),
+            minY: Math.min(b.minY, m.y),
+            maxX: Math.max(b.maxX, m.x),
+            maxY: Math.max(b.maxY, m.y),
+          }),
+          { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
+        )
+      : { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+
+  if (allMoves.length > 0) {
+    const { minX, minY, maxX, maxY } = bounds
+    if (minX < 0 || minY < 0 || maxX > profile.bedWidthMm || maxY > profile.bedHeightMm) {
+      warnings.push(
+        `Drawing extends outside bed (X ${minX.toFixed(1)}–${maxX.toFixed(1)}, Y ${minY.toFixed(1)}–${maxY.toFixed(1)} mm).`,
+      )
+    }
+  }
+
+  if (allMoves.length === 0) {
+    warnings.push('No drawable paths in scene.')
+  }
+
+  const { timings: moveTimings, totalSec: totalDurationSec } = computeMoveTimings(
+    allMoves,
+    profile,
+  )
+
+  for (const layer of layers) {
+    const endTiming = moveTimings[layer.moveEndIndex]
+    layer.startSec =
+      layer.moveStartIndex > 0
+        ? moveTimings[layer.moveStartIndex - 1]?.cumulativeSec ?? 0
+        : 0
+    layer.endSec = endTiming?.cumulativeSec ?? layer.startSec
+    layer.durationSec = Math.max(0, layer.endSec - layer.startSec)
+  }
+
+  return {
+    profile,
+    placement,
+    bedWidthMm: profile.bedWidthMm,
+    bedHeightMm: profile.bedHeightMm,
+    paper,
+    paperOnBed: {
+      x: marginX,
+      y: marginY,
+      width: paper.widthMm,
+      height: paper.heightMm,
+    },
+    penOffset: { x: profile.penOffsetX, y: profile.penOffsetY },
+    moves: allMoves,
+    segments: allSegments,
+    layers,
+    moveTimings,
+    totalDurationSec,
+    bounds,
+    warnings,
+  }
+}
+
+export function nozzleSegmentToBedPen(
+  seg: PreviewSegment,
+  penOffset: { x: number; y: number },
+): PreviewSegment {
+  return {
+    ...seg,
+    x1: seg.x1 + penOffset.x,
+    y1: seg.y1 + penOffset.y,
+    x2: seg.x2 + penOffset.x,
+    y2: seg.y2 + penOffset.y,
+  }
+}

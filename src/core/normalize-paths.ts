@@ -4,6 +4,13 @@ import { transformPoints } from './geometry'
 import type { Drawable, Point } from './scene-model'
 import type { PlotPolyline } from './plot-model'
 
+export type PlotPolylineRole = 'outline' | 'fill' | 'content'
+
+export type TaggedPlotPolyline = PlotPolyline & {
+  objectId: string
+  role: PlotPolylineRole
+}
+
 const CIRCLE_SEGMENTS = 64
 const MIN_SEGMENT_LEN = 0.01
 
@@ -66,31 +73,52 @@ function fillPathsToPolylines(paths: FillPath[]): PlotPolyline[] {
 }
 
 function drawableToPolylines(object: Drawable): PlotPolyline[] {
-  const out: PlotPolyline[] = []
+  return drawableToTaggedPolylines(object).map(({ points, closed, dot }) => ({
+    points,
+    closed,
+    dot,
+  }))
+}
+
+export function drawableToTaggedPolylines(object: Drawable): TaggedPlotPolyline[] {
+  const out: TaggedPlotPolyline[] = []
+  const id = object.id
 
   switch (object.type) {
     case 'line':
-      out.push({ points: [object.start, object.end], closed: false })
+      out.push({ points: [object.start, object.end], closed: false, objectId: id, role: 'content' })
       break
     case 'polyline': {
       const points = dedupePoints(object.points)
-      if (points.length >= 2) out.push({ points, closed: false })
+      if (points.length >= 2) out.push({ points, closed: false, objectId: id, role: 'content' })
       break
     }
     case 'polygon': {
       const points = dedupePoints(object.points)
       if (points.length >= 3 && !object.fill?.hideOutline) {
-        out.push({ points: [...points, points[0]], closed: true })
+        out.push({ points: [...points, points[0]], closed: true, objectId: id, role: 'outline' })
       }
-      out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
+      out.push(
+        ...fillPathsToPolylines(getShapeFillPaths(object)).map((poly) => ({
+          ...poly,
+          objectId: id,
+          role: 'fill' as const,
+        })),
+      )
       break
     }
     case 'circle':
       if (object.radius > 0) {
         if (!object.fill?.hideOutline) {
-          out.push(circleToPolyline(object.center, object.radius))
+          out.push({ ...circleToPolyline(object.center, object.radius), objectId: id, role: 'outline' })
         }
-        out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
+        out.push(
+          ...fillPathsToPolylines(getShapeFillPaths(object)).map((poly) => ({
+            ...poly,
+            objectId: id,
+            role: 'fill' as const,
+          })),
+        )
       }
       break
     case 'rectangle': {
@@ -98,9 +126,19 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
       const h = Math.abs(object.height)
       if (w > 0 && h > 0) {
         if (!object.fill?.hideOutline) {
-          out.push(rectangleToPolyline(object.x, object.y, w, h, object.rotation))
+          out.push({
+            ...rectangleToPolyline(object.x, object.y, w, h, object.rotation),
+            objectId: id,
+            role: 'outline',
+          })
         }
-        out.push(...fillPathsToPolylines(getShapeFillPaths(object)))
+        out.push(
+          ...fillPathsToPolylines(getShapeFillPaths(object)).map((poly) => ({
+            ...poly,
+            objectId: id,
+            role: 'fill' as const,
+          })),
+        )
       }
       break
     }
@@ -111,25 +149,33 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
             const points = dedupePoints(
               path.map((p) => ({ x: p.x + object.position.x, y: p.y + object.position.y })),
             )
-            return points.length >= 2 ? { points, closed: false } : null
+            return points.length >= 2
+              ? { points, closed: false, objectId: id, role: 'content' as const }
+              : null
           })
-          .filter((p): p is PlotPolyline => p !== null),
+          .filter((p): p is TaggedPlotPolyline => p !== null),
       )
       break
     case 'pixelGrid':
       for (const prim of expandPixelGrid(object)) {
         switch (prim.type) {
           case 'circle':
-            if (prim.radius > 0) out.push(circleToPolyline(prim.center, prim.radius))
+            if (prim.radius > 0) {
+              out.push({ ...circleToPolyline(prim.center, prim.radius), objectId: id, role: 'content' })
+            }
             break
           case 'dot':
-            out.push({ points: [prim.center], closed: false, dot: true })
+            out.push({ points: [prim.center], closed: false, dot: true, objectId: id, role: 'content' })
             break
           case 'segment':
-            out.push({ points: [prim.a, prim.b], closed: false })
+            out.push({ points: [prim.a, prim.b], closed: false, objectId: id, role: 'content' })
             break
           case 'rect':
-            out.push(rectangleToPolyline(prim.x, prim.y, prim.width, prim.height, 0))
+            out.push({
+              ...rectangleToPolyline(prim.x, prim.y, prim.width, prim.height, 0),
+              objectId: id,
+              role: 'content',
+            })
             break
         }
       }
@@ -139,7 +185,9 @@ function drawableToPolylines(object: Drawable): PlotPolyline[] {
         const points = dedupePoints(
           path.map((p) => ({ x: p.x + object.x, y: p.y + object.y })),
         )
-        if (points.length >= 2) out.push({ points, closed: false })
+        if (points.length >= 2) {
+          out.push({ points, closed: false, objectId: id, role: 'content' })
+        }
       }
       break
   }

@@ -3,6 +3,7 @@ import type { CanvasSizeId, PageRotation } from '@/core/canvas-sizes'
 import { DEFAULT_CANVAS_SIZE } from '@/core/canvas-sizes'
 import {
   applyRotationDelta,
+  DEFAULT_GRID_SIZE_MM,
   getObjectBounds,
   normalizeRectangle,
   transformObject,
@@ -11,7 +12,6 @@ import {
 } from '@/core/geometry'
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
 import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
-import { DEFAULT_GRID_SIZE_MM } from '@/core/geometry'
 import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
 import {
   DEFAULT_FAT_TEXT,
@@ -27,6 +27,7 @@ export type DraftShape =
   | { type: 'circle'; center: Point; radius: number }
   | { type: 'rectangle'; corner1: Point; corner2: Point }
   | { type: 'freehand'; points: Point[] }
+  | { type: 'polylinePath'; points: Point[]; cursor: Point }
   | { type: 'polygon'; points: Point[]; cursor: Point }
 
 export type DimensionEdit =
@@ -72,7 +73,7 @@ const MAX_HISTORY = 60
 
 let state: EditorState = {
   scene: { objects: [] },
-  tool: 'line',
+  tool: 'select',
   fontSize: 4,
   textFont: DEFAULT_FONT_FAMILY,
   lineSpacing: DEFAULT_LINE_SPACING,
@@ -672,6 +673,19 @@ export function removeSelected() {
 export function clearScene() {
   commit(() => {
     state = { ...state, scene: { objects: [] }, selectedIds: [], dimensionEdit: null }
+  })
+}
+
+export function reorderSceneObject(sourceId: string, targetId: string) {
+  if (!sourceId || !targetId || sourceId === targetId) return
+  commit(() => {
+    const objects = [...state.scene.objects]
+    const from = objects.findIndex((o) => o.id === sourceId)
+    const to = objects.findIndex((o) => o.id === targetId)
+    if (from < 0 || to < 0) return
+    const [moved] = objects.splice(from, 1)
+    objects.splice(to, 0, moved)
+    state = { ...state, scene: { objects } }
   })
 }
 

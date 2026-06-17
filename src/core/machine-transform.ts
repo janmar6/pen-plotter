@@ -24,6 +24,14 @@ export function bedPenToNozzle(point: Point, profile: MachineProfile): Point {
   }
 }
 
+/** Nozzle coordinates → pen tip on bed (where ink meets paper). */
+export function nozzleToBedPen(point: Point, profile: MachineProfile): Point {
+  return {
+    x: point.x + profile.penOffsetX,
+    y: point.y + profile.penOffsetY,
+  }
+}
+
 export function paperToNozzle(
   point: Point,
   paperHeight: number,

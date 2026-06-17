@@ -1,4 +1,4 @@
-export type CanvasSizeId = 'A5' | 'A4' | 'A3' | 'Letter'
+export type CanvasSizeId = 'A6' | 'A5' | 'A4' | 'A3' | 'Letter'
 /** @deprecated Use PageRotation — kept for loading old project files. */
 export type CanvasOrientation = 'portrait' | 'landscape'
 export type PageRotation = 0 | 90 | 180 | 270
@@ -11,6 +11,7 @@ export type CanvasSize = {
 }
 
 export const CANVAS_SIZES: Record<CanvasSizeId, CanvasSize> = {
+  A6: { id: 'A6', label: 'A6', widthMm: 105, heightMm: 148 },
   A5: { id: 'A5', label: 'A5', widthMm: 148, heightMm: 210 },
   A4: { id: 'A4', label: 'A4', widthMm: 210, heightMm: 297 },
   A3: { id: 'A3', label: 'A3', widthMm: 297, heightMm: 420 },

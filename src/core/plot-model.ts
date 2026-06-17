@@ -21,6 +21,15 @@ export type MachineProfile = {
   drawFeedMmMin: number
   /** Klipper SET_VELOCITY_LIMIT ACCEL (mm/s²) during plot. */
   plotAccel: number
+  /** Z feed during pen-up hop in G-code (mm/min). Used for time estimates. */
+  zPenUpFeedMmMin: number
+  /** Z feed during pen-down approach in G-code (mm/min). Used for time estimates. */
+  zPenDownFeedMmMin: number
+  /**
+   * Scales plot-time estimates after the physics model (does not affect exported G-code).
+   * Tune by timing a representative plot: factor = actual_sec / estimated_sec.
+   */
+  timingCalibration: number
   disableHeaters: boolean
   disableFans: boolean
   /** Nozzle park X after plot (mm). */

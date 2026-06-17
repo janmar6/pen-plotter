@@ -167,6 +167,39 @@ function renderPolygon(points: Point[], cursor: Point, theme: CanvasTheme) {
   )
 }
 
+function renderPolylinePath(points: Point[], cursor: Point, theme: CanvasTheme) {
+  const segs: number[] = []
+  for (const p of points) segs.push(p.x, p.y)
+  if (points.length > 0) segs.push(cursor.x, cursor.y)
+
+  return (
+    <Group>
+      {points.length >= 1 && (
+        <KonvaLine
+          stroke={theme.inkMuted}
+          strokeWidth={PEN_VISUAL_WIDTH}
+          listening={false}
+          points={segs}
+          lineCap="round"
+          lineJoin="round"
+        />
+      )}
+      {points.map((p, i) => (
+        <Circle
+          key={i}
+          x={p.x}
+          y={p.y}
+          radius={0.8}
+          fill={theme.inkMuted}
+          stroke={theme.paper}
+          strokeWidth={0.2}
+          listening={false}
+        />
+      ))}
+    </Group>
+  )
+}
+
 export function DraftShapePreview({ draft, dimensionEdit }: Props) {
   const { canvasTheme } = useColorScheme()
 
@@ -201,6 +234,8 @@ export function DraftShapePreview({ draft, dimensionEdit }: Props) {
           lineJoin="round"
         />
       )
+    case 'polylinePath':
+      return renderPolylinePath(draft.points, draft.cursor, canvasTheme)
     case 'polygon':
       return renderPolygon(draft.points, draft.cursor, canvasTheme)
   }

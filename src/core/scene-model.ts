@@ -178,6 +178,7 @@ export type Scene = {
 export type Tool =
   | 'select'
   | 'line'
+  | 'polyline'
   | 'circle'
   | 'rectangle'
   | 'polygon'

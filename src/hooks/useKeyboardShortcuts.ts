@@ -11,7 +11,7 @@ type ShortcutOptions = {
   onEscape?: () => void
 }
 
-function isTextEntryTarget(target: EventTarget | null): boolean {
+export function isTextEntryTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
   if (target.closest('.text-dialog-input')) return true

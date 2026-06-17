@@ -27,6 +27,15 @@ export const NEPTUNE4_PEN: MachineProfile = {
   travelFeedMmMin: 6000,
   drawFeedMmMin: 1200,
   plotAccel: 500,
+  /** Matches klipper-generator penUp() G0 Z… F3000 */
+  zPenUpFeedMmMin: 3000,
+  /** Matches klipper-generator penDown() G0 Z… F1200 */
+  zPenDownFeedMmMin: 1200,
+  /**
+   * Estimate-only scale after physics model.
+   * Tuned vs imported image plot: naive ~5:10, timed ~7:20 (no homing).
+   */
+  timingCalibration: 1.1,
   disableHeaters: true,
   disableFans: true,
   /** Top-left of printable area — head clear of top-right paper. */

@@ -377,6 +377,17 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         return
       }
 
+      if (tool === 'polyline') {
+        if (draft?.type === 'polylinePath') {
+          const anchor = draft.points[draft.points.length - 1]
+          const next = ctrlHeld ? snapLineEnd(anchor, pos, true) : pos
+          setDraft({ type: 'polylinePath', points: [...draft.points, next], cursor: next })
+        } else {
+          setDraft({ type: 'polylinePath', points: [pos], cursor: pos })
+        }
+        return
+      }
+
       setIsDrawing(true)
 
       if (tool === 'line') {
@@ -413,6 +424,13 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
       }
 
       if (draft?.type === 'polygon') {
+        const anchor = draft.points[draft.points.length - 1]
+        const cursor = draft.points.length > 0 ? snapLineEnd(anchor, pos, ctrlHeld) : pos
+        setDraft({ ...draft, cursor })
+        return
+      }
+
+      if (draft?.type === 'polylinePath') {
         const anchor = draft.points[draft.points.length - 1]
         const cursor = draft.points.length > 0 ? snapLineEnd(anchor, pos, ctrlHeld) : pos
         setDraft({ ...draft, cursor })
@@ -667,6 +685,13 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         onMousemove={handleMouseMove}
         onMouseup={handleMouseUp}
         onMouseLeave={(e) => handleMouseUp(e)}
+        onDblClick={(e) => {
+          if (tool !== 'polyline') return
+          if (!(e.target === stageRef.current || isPaperBackground(e.target))) return
+          if (draft?.type !== 'polylinePath') return
+          if (draft.points.length >= 2) addObject({ type: 'polyline', points: draft.points })
+          setDraft(null)
+        }}
         style={{ background: canvasTheme.desk, cursor }}
       >
         <Layer>
@@ -682,7 +707,6 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
               shadowBlur={0}
               shadowOffset={{ x: 4, y: 4 }}
               shadowOpacity={1}
-              onMouseDown={handleBackgroundMouseDown}
             />
 
             <Group name="grid" listening={false}>
