@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CANVAS_SIZES } from '@/core/canvas-sizes'
 import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
-import { deserializeProject, downloadProject } from '@/core/persistence'
+import { downloadProject } from '@/core/persistence'
+import { loadProjectFromFile } from '@/core/file-drop'
 import { useColorScheme } from '@/hooks/useColorScheme'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import type { ColorSchemePreference } from '@/color-scheme'
 import {
   clearScene,
-  loadProject,
   redo,
   setCanvasSize,
   setGridSizeMm,
@@ -122,13 +122,8 @@ export function WorkspaceMenuBar() {
     const file = e.target.files?.[0]
     if (!file) return
 
-    const raw = await file.text()
-    const result = deserializeProject(raw)
-    if (result) {
-      loadProject(result.scene, result.canvasSize, result.pageRotation)
-    } else {
-      alert('Could not load project file.')
-    }
+    const loaded = await loadProjectFromFile(file)
+    if (!loaded) alert('Could not load project file.')
     e.target.value = ''
   }
 

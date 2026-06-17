@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getPaperDimensions } from '@/core/canvas-sizes'
 import {
   canCopySelectedImage,
   copySelectedImageToClipboard,
   imageFileFromClipboard,
 } from '@/core/clipboard-image'
+import { isFileDrag, loadProjectFromFile, pickDroppedFile } from '@/core/file-drop'
 import type { LineArt, PixelGrid, Point } from '@/core/scene-model'
 import { textToPaths } from '@/fonts/hershey'
 import { useEditorStore } from '@/hooks/useEditorStore'
@@ -33,12 +34,28 @@ export function Editor() {
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
   const [previewMode, setPreviewMode] = useState<PreviewPanelMode>(loadPanelMode)
+  const [fileDragActive, setFileDragActive] = useState(false)
+  const fileDragDepth = useRef(0)
 
   const dialogsOpen = textDialog !== null || pngDialog !== null
 
   const openImageImport = useCallback((file: File) => {
     setPngDialog({ mode: 'import', file })
   }, [])
+
+  const handleDroppedFiles = useCallback(
+    async (files: FileList | File[]) => {
+      if (dialogsOpen) return
+      const { image, project } = pickDroppedFile(files)
+      if (project) {
+        const loaded = await loadProjectFromFile(project)
+        if (!loaded) alert('Could not load project file.')
+        return
+      }
+      if (image) openImageImport(image)
+    },
+    [dialogsOpen, openImageImport],
+  )
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -124,7 +141,40 @@ export function Editor() {
 
   return (
     <PlotPlaybackProvider>
-    <div className={`editor ${previewMode === 'maximized' ? 'editor-preview-maximized' : ''}`}>
+    <div
+      className={`editor ${previewMode === 'maximized' ? 'editor-preview-maximized' : ''}${fileDragActive ? ' editor--file-drag' : ''}`}
+      onDragEnter={(event) => {
+        if (dialogsOpen || !isFileDrag(event.dataTransfer)) return
+        event.preventDefault()
+        fileDragDepth.current += 1
+        setFileDragActive(true)
+      }}
+      onDragOver={(event) => {
+        if (dialogsOpen || !isFileDrag(event.dataTransfer)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+      }}
+      onDragLeave={() => {
+        fileDragDepth.current -= 1
+        if (fileDragDepth.current <= 0) {
+          fileDragDepth.current = 0
+          setFileDragActive(false)
+        }
+      }}
+      onDrop={async (event) => {
+        if (!isFileDrag(event.dataTransfer)) return
+        event.preventDefault()
+        fileDragDepth.current = 0
+        setFileDragActive(false)
+        const files = event.dataTransfer.files
+        if (files.length > 0) await handleDroppedFiles(files)
+      }}
+    >
+      {fileDragActive && (
+        <div className="editor-drop-overlay" aria-hidden="true">
+          <p>Drop image to import · Drop .json to load project</p>
+        </div>
+      )}
       <Toolbar
         previewMode={previewMode}
         onEditText={handleTextEdit}
