@@ -14,6 +14,7 @@ export function serializeProject(
     canvasSize,
     pageRotation,
     objects: scene.objects,
+    ...(scene.layerOrder?.length ? { layerOrder: scene.layerOrder } : {}),
   }
   return JSON.stringify(file, null, 2)
 }
@@ -36,8 +37,18 @@ export function deserializeProject(
     }
 
     const objects = data.objects.map(normalizeLoadedObject).filter(isValidDrawable)
+    const layerOrder = Array.isArray(data.layerOrder)
+      ? data.layerOrder.filter((id): id is string => typeof id === 'string')
+      : undefined
 
-    return { scene: { objects }, canvasSize, pageRotation }
+    return {
+      scene: {
+        objects,
+        ...(layerOrder?.length ? { layerOrder } : {}),
+      },
+      canvasSize,
+      pageRotation,
+    }
   } catch {
     return null
   }

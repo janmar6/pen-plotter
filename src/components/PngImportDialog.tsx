@@ -1,15 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   applyLineArtPreset,
   findLineArtPresets,
   type LineArtPreset,
 } from '@/core/line-art-autotune'
 import {
+  captureLineArtMask,
+  cloneLineArtMask,
+  createEmptyLineArtMask,
+  lineArtMaskIsEmpty,
+  loadLineArtMaskAsync,
+  maskBrushDiameterPreviewPx,
+  type LineArtMaskData,
+  type LineArtMaskTool,
+} from '@/core/line-art-mask'
+import {
   captureLineArtSource,
   normalizeLineArtSettings,
   processLineArt,
   renderLineArtPreview,
 } from '@/core/line-art'
+import {
+  initLineArtMask,
+  LineArtMaskToolbar,
+  useLineArtMaskPainting,
+} from '@/components/LineArtMaskBrush'
 import {
   capturePixelGridSource,
   computeGridFromDensity,
@@ -42,6 +57,17 @@ type Props = {
 }
 
 const PREVIEW_WIDTH = 460
+const MASK_HISTORY_MAX = 40
+const MASK_PREVIEW_DEBOUNCE_MS = 280
+
+function useDebounced<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = globalThis.setTimeout(() => setDebounced(value), delayMs)
+    return () => globalThis.clearTimeout(timer)
+  }, [value, delayMs])
+  return debounced
+}
 
 function defaultStyleForKind(kind: PixelArtStyle['kind']): PixelArtStyle {
   switch (kind) {
@@ -55,65 +81,108 @@ function defaultStyleForKind(kind: PixelArtStyle['kind']): PixelArtStyle {
 }
 
 type ComparePreviewProps = {
+  containerRef: RefObject<HTMLDivElement | null>
   beforeRef: RefObject<HTMLCanvasElement | null>
   afterRef: RefObject<HTMLCanvasElement | null>
+  maskOverlayRef: RefObject<HTMLCanvasElement | null>
   ready: boolean
+  paintMode: boolean
+  showSourceImage: boolean
+  onToggleView: () => void
+  maskTool?: LineArtMaskTool
+  brushRadiusMm: number
+  layoutWidthMm: number
+  onMaskPointerDown?: (e: React.PointerEvent) => void
 }
 
-function ComparePreview({ beforeRef, afterRef, ready }: ComparePreviewProps) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [split, setSplit] = useState(0.5)
-  const draggingRef = useRef(false)
+function ComparePreview({
+  containerRef,
+  beforeRef,
+  afterRef,
+  maskOverlayRef,
+  ready,
+  paintMode,
+  showSourceImage,
+  onToggleView,
+  maskTool = 'suppress',
+  brushRadiusMm,
+  layoutWidthMm,
+  onMaskPointerDown,
+}: ComparePreviewProps) {
+  const [brushCursor, setBrushCursor] = useState<{ x: number; y: number } | null>(null)
+  const showSource = showSourceImage && !paintMode
+  const showPlot = paintMode || !showSourceImage
+  const brushRingDiameterPx = maskBrushDiameterPreviewPx(
+    brushRadiusMm,
+    layoutWidthMm,
+    PREVIEW_WIDTH,
+  )
 
-  const setSplitFromClientX = useCallback((clientX: number) => {
+  const updateBrushCursor = (e: React.PointerEvent) => {
     const el = containerRef.current
     if (!el) return
     const rect = el.getBoundingClientRect()
-    const x = (clientX - rect.left) / rect.width
-    setSplit(Math.max(0.04, Math.min(0.96, x)))
-  }, [])
-
-  useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      if (!draggingRef.current) return
-      setSplitFromClientX(e.clientX)
-    }
-    const onUp = () => {
-      draggingRef.current = false
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-  }, [setSplitFromClientX])
+    setBrushCursor({ x: e.clientX - rect.left, y: e.clientY - rect.top })
+  }
 
   return (
-    <div
-      ref={containerRef}
-      className="png-compare"
-      onPointerDown={(e) => {
-        if (e.button !== 0 || !ready) return
-        draggingRef.current = true
-        containerRef.current?.setPointerCapture(e.pointerId)
-        setSplitFromClientX(e.clientX)
-      }}
-    >
-      <canvas ref={beforeRef} className="png-import-canvas png-compare-layer" />
+    <div className="png-compare-wrap">
+      <div className="png-compare-controls">
+        <button
+          type="button"
+          className={`png-compare-toggle${showSource ? ' active' : ''}`}
+          disabled={!ready || paintMode}
+          onClick={onToggleView}
+        >
+          {showSource ? 'Show plot' : 'Show source'}
+        </button>
+      </div>
       <div
-        className="png-compare-after"
-        style={{ clipPath: `inset(0 0 0 ${split * 100}%)` }}
+        ref={containerRef}
+        className={`png-compare${paintMode ? ` png-compare-paint png-compare-tool-${maskTool}` : ''}${showPlot ? ' png-compare-plot-view' : ' png-compare-source-view'}`}
+        onPointerMove={(e) => {
+          if (paintMode) updateBrushCursor(e)
+        }}
+        onPointerLeave={() => setBrushCursor(null)}
+        onPointerDown={(e) => {
+          if (paintMode) onMaskPointerDown?.(e)
+        }}
       >
-        <canvas ref={afterRef} className="png-import-canvas png-compare-layer png-compare-layer-overlay" />
+        <canvas
+          ref={beforeRef}
+          className={`png-import-canvas png-compare-layer${showPlot ? ' png-compare-layer-hidden' : ''}`}
+        />
+        <div
+          className={`png-compare-after${showPlot ? '' : ' png-compare-after-hidden'}`}
+        >
+          <canvas ref={afterRef} className="png-import-canvas png-compare-layer png-compare-layer-overlay" />
+        </div>
+        <canvas
+          ref={maskOverlayRef}
+          className={`png-compare-mask-overlay${paintMode ? '' : ' png-compare-mask-overlay-hidden'}`}
+          aria-hidden="true"
+        />
+        {paintMode && brushCursor && (
+          <div
+            className="png-brush-cursor-ring"
+            style={{
+              width: brushRingDiameterPx,
+              height: brushRingDiameterPx,
+              left: brushCursor.x,
+              top: brushCursor.y,
+            }}
+            aria-hidden="true"
+          />
+        )}
+        {showSource && (
+          <span className="png-compare-label png-compare-label-before">Source</span>
+        )}
+        {showPlot && (
+          <span className="png-compare-label png-compare-label-after">
+            Plot · {PEN_VISUAL_WIDTH} mm pen
+          </span>
+        )}
       </div>
-      <div className="png-compare-handle" style={{ left: `${split * 100}%` }}>
-        <span className="png-compare-grip" aria-hidden />
-      </div>
-      <span className="png-compare-label png-compare-label-before">Before</span>
-      <span className="png-compare-label png-compare-label-after">
-        After · {PEN_VISUAL_WIDTH} mm pen
-      </span>
     </div>
   )
 }
@@ -145,6 +214,53 @@ export function PngImportDialog({
   const [lineArtPresets, setLineArtPresets] = useState<LineArtPreset[]>([])
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null)
   const [autotuneRunning, setAutotuneRunning] = useState(false)
+  const [lineArtMask, setLineArtMask] = useState<LineArtMaskData | null>(null)
+  const [maskPaintMode, setMaskPaintMode] = useState(false)
+  const [maskTool, setMaskTool] = useState<LineArtMaskTool>('suppress')
+  const [maskBrushRadiusMm, setMaskBrushRadiusMm] = useState(8)
+  const [maskSuppressStrength, setMaskSuppressStrength] = useState(0.55)
+  const [maskBoostStrength, setMaskBoostStrength] = useState(0.7)
+  const [showSourceImage, setShowSourceImage] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const maskPastRef = useRef<LineArtMaskData[]>([])
+  const maskFutureRef = useRef<LineArtMaskData[]>([])
+  const lineArtMaskRef = useRef<LineArtMaskData | null>(null)
+  const compareContainerRef = useRef<HTMLDivElement>(null)
+  const maskOverlayRef = useRef<HTMLCanvasElement>(null)
+
+  lineArtMaskRef.current = lineArtMask
+  const debouncedLineArtMask = useDebounced(lineArtMask, MASK_PREVIEW_DEBOUNCE_MS)
+
+  const commitMask = (next: LineArtMaskData, recordHistory: boolean) => {
+    const current = lineArtMaskRef.current
+    if (recordHistory && current) {
+      maskPastRef.current.push(cloneLineArtMask(current))
+      if (maskPastRef.current.length > MASK_HISTORY_MAX) maskPastRef.current.shift()
+      maskFutureRef.current = []
+    }
+    setLineArtMask(next)
+  }
+
+  const undoMask = () => {
+    const current = lineArtMaskRef.current
+    const past = maskPastRef.current
+    if (!current || past.length === 0) return
+    maskFutureRef.current.push(cloneLineArtMask(current))
+    setLineArtMask(past.pop()!)
+  }
+
+  const redoMask = () => {
+    const current = lineArtMaskRef.current
+    const future = maskFutureRef.current
+    if (!current || future.length === 0) return
+    maskPastRef.current.push(cloneLineArtMask(current))
+    setLineArtMask(future.pop()!)
+  }
+
+  const clearMask = () => {
+    if (!imageSize.width || !imageSize.height) return
+    commitMask(initLineArtMask(imageSize.width, imageSize.height), true)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -158,6 +274,27 @@ export function PngImportDialog({
           if (cancelled) return
           setImageData(data)
           setImageSize({ width: data.width, height: data.height })
+          setLineArtMask(initLineArtMask(data.width, data.height))
+          maskPastRef.current = []
+          maskFutureRef.current = []
+          if (editObject.type === 'lineArt' && editObject.source?.mask) {
+            loadLineArtMaskAsync(editObject.source.mask)
+              .then((loaded) => {
+                if (!cancelled) {
+                  maskPastRef.current = []
+                  maskFutureRef.current = []
+                  setLineArtMask(loaded)
+                }
+              })
+              .catch(() => {
+                if (!cancelled) setLineArtMask(initLineArtMask(data.width, data.height))
+              })
+          }
+          if (editObject.type === 'lineArt') {
+            const lineSrc = editObject.source
+            if (lineSrc.maskSuppressStrength != null) setMaskSuppressStrength(lineSrc.maskSuppressStrength)
+            if (lineSrc.maskBoostStrength != null) setMaskBoostStrength(lineSrc.maskBoostStrength)
+          }
           setOptions(
             editObject.type === 'lineArt'
               ? importOptionsFromLineArt(editObject)
@@ -173,6 +310,9 @@ export function PngImportDialog({
         if (cancelled) return
         setImageData(data)
         setImageSize({ width: data.width, height: data.height })
+        setLineArtMask(initLineArtMask(data.width, data.height))
+        maskPastRef.current = []
+        maskFutureRef.current = []
         setOptions(defaultImportOptions(data.width, data.height, paperWidthMm, paperHeightMm))
       } catch {
         if (!cancelled) setError('Could not read image file.')
@@ -249,6 +389,27 @@ export function PngImportDialog({
 
   const isLineArt = options?.importStyle === 'lineArt'
 
+  useEffect(() => {
+    if (!isLineArt) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
+        return
+      }
+      const mod = e.ctrlKey || e.metaKey
+      if (!mod || e.key.toLowerCase() !== 'z') return
+      e.preventDefault()
+      if (e.shiftKey) redoMask()
+      else undoMask()
+    }
+    globalThis.addEventListener('keydown', onKeyDown)
+    return () => globalThis.removeEventListener('keydown', onKeyDown)
+  }, [isLineArt])
+
   const previewPixelGrid = useMemo(() => {
     if (!imageData || !options || isLineArt) return null
     return processImageData(imageData, options)
@@ -265,8 +426,32 @@ export function PngImportDialog({
       brightness: options.brightness,
       invert: options.invert,
       settings: options.lineArt,
+      mask: debouncedLineArtMask,
+      maskSuppressStrength,
+      maskBoostStrength,
     })
-  }, [imageData, options, isLineArt])
+  }, [
+    imageData,
+    options,
+    isLineArt,
+    debouncedLineArtMask,
+    maskSuppressStrength,
+    maskBoostStrength,
+  ])
+
+  const { onPointerDown: onMaskPointerDown } = useLineArtMaskPainting({
+    containerRef: compareContainerRef,
+    overlayRef: maskOverlayRef,
+    mask: lineArtMask ?? createEmptyLineArtMask(1, 1),
+    imageW: imageSize.width,
+    imageH: imageSize.height,
+    layoutWidthMm: options?.widthMm ?? 1,
+    previewWidth: PREVIEW_WIDTH,
+    tool: maskTool,
+    brushRadiusMm: maskBrushRadiusMm,
+    enabled: isLineArt && maskPaintMode && lineArtMask != null,
+    onStrokeEnd: (mask) => commitMask(mask, true),
+  })
 
   useEffect(() => {
     const canvas = beforeRef.current
@@ -335,6 +520,12 @@ export function PngImportDialog({
         brightness: options.brightness,
         invert: options.invert,
         settings: options.lineArt,
+        mask:
+          lineArtMask && !lineArtMaskIsEmpty(lineArtMask)
+            ? captureLineArtMask(lineArtMask)
+            : undefined,
+        maskSuppressStrength,
+        maskBoostStrength,
       })
       onImport({ kind: 'lineArt', object: { ...previewLineArt, source } }, editObject?.id)
     } else {
@@ -421,11 +612,42 @@ export function PngImportDialog({
         <p className="text-dialog-pos">
           {isEdit
             ? `${imageSize.width}×${imageSize.height}px · double-click to edit anytime`
-            : `${file?.name ?? 'Image'} · ${imageSize.width}×${imageSize.height}px · drag preview to compare`}
+            : `${file?.name ?? 'Image'} · ${imageSize.width}×${imageSize.height}px · toggle source or plot`}
         </p>
 
         <div className="png-import-body">
-          <ComparePreview beforeRef={beforeRef} afterRef={afterRef} ready={previewReady} />
+          <div className="png-import-preview-col">
+            {isLineArt && lineArtMask && (
+              <LineArtMaskToolbar
+                tool={maskTool}
+                onToolChange={setMaskTool}
+                brushRadiusMm={maskBrushRadiusMm}
+                onBrushRadiusChange={setMaskBrushRadiusMm}
+                suppressStrength={maskSuppressStrength}
+                onSuppressStrengthChange={setMaskSuppressStrength}
+                boostStrength={maskBoostStrength}
+                onBoostStrengthChange={setMaskBoostStrength}
+                paintMode={maskPaintMode}
+                onPaintModeChange={setMaskPaintMode}
+                hasMask={!lineArtMaskIsEmpty(lineArtMask)}
+                onClear={clearMask}
+              />
+            )}
+            <ComparePreview
+              containerRef={compareContainerRef}
+              beforeRef={beforeRef}
+              afterRef={afterRef}
+              maskOverlayRef={maskOverlayRef}
+              ready={previewReady}
+              paintMode={Boolean(isLineArt && maskPaintMode)}
+              showSourceImage={showSourceImage}
+              onToggleView={() => setShowSourceImage((v) => !v)}
+              maskTool={maskTool}
+              brushRadiusMm={maskBrushRadiusMm}
+              layoutWidthMm={options?.widthMm ?? 1}
+              onMaskPointerDown={onMaskPointerDown}
+            />
+          </div>
 
           <div className="png-import-options">
             <label className="slider-label">
@@ -542,22 +764,57 @@ export function PngImportDialog({
                   Lower threshold picks up faint edges. Raise edge gain if lines are too weak at minimum.
                 </p>
 
+                <p className="png-import-presets-label png-import-options-span">Pre-filtering</p>
+
                 <label className="slider-label">
-                  Smoothing
+                  Hysteresis low
                   <div className="range-slider-row">
                     <input
                       type="range"
                       min={0}
-                      max={3}
+                      max={100}
                       step={1}
-                      value={options.lineArt.smooth}
+                      value={Math.round(options.lineArt.hysteresisLow * 100)}
                       onChange={(e) =>
-                        patchLineArtSettings({ smooth: parseInt(e.target.value, 10) })
+                        patchLineArtSettings({
+                          hysteresisLow: Number.parseInt(e.target.value, 10) / 100,
+                        })
                       }
                     />
-                    <span className="range-slider-value">{options.lineArt.smooth}</span>
+                    <span className="range-slider-value">
+                      {options.lineArt.hysteresisLow <= 0
+                        ? 'off'
+                        : options.lineArt.hysteresisLow.toFixed(2)}
+                    </span>
                   </div>
                 </label>
+
+                <label className="slider-label">
+                  Coherence filter
+                  <div className="range-slider-row">
+                    <input
+                      type="range"
+                      min={0}
+                      max={200}
+                      step={1}
+                      value={Math.round(options.lineArt.coherenceFilter * 100)}
+                      onChange={(e) =>
+                        patchLineArtSettings({
+                          coherenceFilter: Number.parseInt(e.target.value, 10) / 100,
+                        })
+                      }
+                    />
+                    <span className="range-slider-value">
+                      {options.lineArt.coherenceFilter <= 0
+                        ? 'off'
+                        : options.lineArt.coherenceFilter.toFixed(2)}
+                    </span>
+                  </div>
+                </label>
+                <p className="png-import-grid-hint png-import-options-span">
+                  Hysteresis keeps weak edges only when connected to strong ones. Coherence drops short
+                  isolated strokes.
+                </p>
 
                 <label className="slider-label">
                   Simplify
@@ -639,52 +896,121 @@ export function PngImportDialog({
                     <span className="range-slider-value">{options.lineArt.gamma.toFixed(2)}</span>
                   </div>
                 </label>
-
-                <label className="slider-label">
-                  Black point
-                  <div className="range-slider-row">
-                    <input
-                      type="range"
-                      min={0}
-                      max={120}
-                      step={1}
-                      value={options.lineArt.blackPoint}
-                      onChange={(e) =>
-                        patchLineArtSettings({ blackPoint: parseInt(e.target.value, 10) })
-                      }
-                    />
-                    <span className="range-slider-value">{options.lineArt.blackPoint}</span>
-                  </div>
-                </label>
-
-                <label className="slider-label">
-                  White point
-                  <div className="range-slider-row">
-                    <input
-                      type="range"
-                      min={135}
-                      max={255}
-                      step={1}
-                      value={options.lineArt.whitePoint}
-                      onChange={(e) =>
-                        patchLineArtSettings({ whitePoint: parseInt(e.target.value, 10) })
-                      }
-                    />
-                    <span className="range-slider-value">{options.lineArt.whitePoint}</span>
-                  </div>
-                </label>
                 <p className="png-import-grid-hint">
-                  Gamma below 1 = lighter midtones; above 1 = darker. Black/white point narrows tones before edge detection.
+                  Gamma below 1 = lighter midtones; above 1 = darker.
                 </p>
 
-                <label className="slider-label png-import-options-span">
-                  <input
-                    type="checkbox"
-                    checked={options.invert}
-                    onChange={(e) => patch({ invert: e.target.checked })}
-                  />
-                  Invert
-                </label>
+                <details
+                  className="png-import-advanced png-import-options-span"
+                  open={showAdvanced}
+                  onToggle={(e) => setShowAdvanced((e.target as HTMLDetailsElement).open)}
+                >
+                  <summary className="png-import-advanced-summary">Advanced settings</summary>
+                  <div className="png-import-advanced-body">
+                    <label className="slider-label">
+                      Bilateral smooth
+                      <div className="range-slider-row">
+                        <input
+                          type="range"
+                          min={0}
+                          max={8}
+                          step={1}
+                          value={Math.round(options.lineArt.bilateralSpatial)}
+                          onChange={(e) =>
+                            patchLineArtSettings({ bilateralSpatial: parseInt(e.target.value, 10) })
+                          }
+                        />
+                        <span className="range-slider-value">
+                          {options.lineArt.bilateralSpatial <= 0
+                            ? 'off'
+                            : `${options.lineArt.bilateralSpatial}px`}
+                        </span>
+                      </div>
+                    </label>
+
+                    <label className="slider-label">
+                      Bilateral range
+                      <div className="range-slider-row">
+                        <input
+                          type="range"
+                          min={3}
+                          max={40}
+                          step={1}
+                          value={Math.round(options.lineArt.bilateralRange * 100)}
+                          onChange={(e) =>
+                            patchLineArtSettings({
+                              bilateralRange: parseInt(e.target.value, 10) / 100,
+                            })
+                          }
+                          disabled={options.lineArt.bilateralSpatial <= 0}
+                        />
+                        <span className="range-slider-value">
+                          {options.lineArt.bilateralRange.toFixed(2)}
+                        </span>
+                      </div>
+                    </label>
+
+                    <label className="slider-label">
+                      Smoothing
+                      <div className="range-slider-row">
+                        <input
+                          type="range"
+                          min={0}
+                          max={3}
+                          step={1}
+                          value={options.lineArt.smooth}
+                          onChange={(e) =>
+                            patchLineArtSettings({ smooth: parseInt(e.target.value, 10) })
+                          }
+                        />
+                        <span className="range-slider-value">{options.lineArt.smooth}</span>
+                      </div>
+                    </label>
+
+                    <label className="slider-label">
+                      Black point
+                      <div className="range-slider-row">
+                        <input
+                          type="range"
+                          min={0}
+                          max={120}
+                          step={1}
+                          value={options.lineArt.blackPoint}
+                          onChange={(e) =>
+                            patchLineArtSettings({ blackPoint: parseInt(e.target.value, 10) })
+                          }
+                        />
+                        <span className="range-slider-value">{options.lineArt.blackPoint}</span>
+                      </div>
+                    </label>
+
+                    <label className="slider-label">
+                      White point
+                      <div className="range-slider-row">
+                        <input
+                          type="range"
+                          min={135}
+                          max={255}
+                          step={1}
+                          value={options.lineArt.whitePoint}
+                          onChange={(e) =>
+                            patchLineArtSettings({ whitePoint: parseInt(e.target.value, 10) })
+                          }
+                        />
+                        <span className="range-slider-value">{options.lineArt.whitePoint}</span>
+                      </div>
+                    </label>
+
+                    <label className="slider-label">
+                      <input
+                        type="checkbox"
+                        checked={options.invert}
+                        onChange={(e) => patch({ invert: e.target.checked })}
+                      />
+                      Invert
+                    </label>
+                  </div>
+                </details>
 
                 {lineCount > 0 && (
                   <p className="png-import-grid-hint png-import-options-span">{lineCount} paths detected</p>

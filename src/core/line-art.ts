@@ -1,4 +1,6 @@
-import type { LineArt, LineArtSettings, LineArtSource, Point } from './scene-model'
+import type { LineArtMaskData } from './line-art-mask'
+import { sampleLineArtMask } from './line-art-mask'
+import type { LineArt, LineArtMask, LineArtSettings, LineArtSource, Point } from './scene-model'
 import { PEN_VISUAL_WIDTH } from './scene-model'
 
 export type LineArtLayout = {
@@ -13,6 +15,11 @@ export type LineArtProcessInput = LineArtLayout & {
   brightness: number
   invert: boolean
   settings: LineArtSettings
+  mask?: LineArtMaskData | null
+  /** Scales suppress mask effect when processing (default 1). */
+  maskSuppressStrength?: number
+  /** Scales boost mask effect when processing (default 1). */
+  maskBoostStrength?: number
 }
 
 const MAX_PROC_PX = 480
@@ -28,6 +35,10 @@ export const DEFAULT_LINE_ART_SETTINGS: LineArtSettings = {
   blackPoint: 0,
   whitePoint: 255,
   edgeGain: 1,
+  bilateralSpatial: 0,
+  bilateralRange: 0.12,
+  hysteresisLow: 0,
+  coherenceFilter: 0,
 }
 
 export function normalizeLineArtSettings(partial?: Partial<LineArtSettings>): LineArtSettings {
@@ -165,15 +176,6 @@ function computeDog(
   return out
 }
 
-function binarizeEdges(dog: Float32Array, threshold: number, edgeGain: number): Uint8Array {
-  const out = new Uint8Array(dog.length)
-  const gain = Math.max(0.1, edgeGain)
-  for (let i = 0; i < dog.length; i++) {
-    if (-dog[i] * gain >= threshold) out[i] = 1
-  }
-  return out
-}
-
 const NEIGHBORS: [number, number][] = [
   [1, 0],
   [1, 1],
@@ -184,6 +186,121 @@ const NEIGHBORS: [number, number][] = [
   [0, -1],
   [1, -1],
 ]
+
+function bilateralFilter(
+  src: Float32Array,
+  width: number,
+  height: number,
+  spatialRadius: number,
+  rangeSigma: number,
+): Float32Array {
+  const radius = Math.max(1, Math.round(spatialRadius))
+  const sigmaS2 = spatialRadius * spatialRadius
+  const sigmaR = Math.max(0.01, rangeSigma)
+  const sigmaR2 = sigmaR * sigmaR
+  const out = new Float32Array(src.length)
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const center = src[y * width + x]
+      let sum = 0
+      let weightSum = 0
+      for (let ky = -radius; ky <= radius; ky++) {
+        for (let kx = -radius; kx <= radius; kx++) {
+          const sx = Math.max(0, Math.min(width - 1, x + kx))
+          const sy = Math.max(0, Math.min(height - 1, y + ky))
+          const sample = src[sy * width + sx]
+          const spatialW = Math.exp(-(kx * kx + ky * ky) / (2 * sigmaS2))
+          const rangeW = Math.exp(-((sample - center) * (sample - center)) / (2 * sigmaR2))
+          const w = spatialW * rangeW
+          sum += sample * w
+          weightSum += w
+        }
+      }
+      out[y * width + x] = weightSum > 0 ? sum / weightSum : center
+    }
+  }
+  return out
+}
+
+function edgeStrengthFromDog(dog: Float32Array, edgeGain: number): Float32Array {
+  const gain = Math.max(0.1, edgeGain)
+  const out = new Float32Array(dog.length)
+  for (let i = 0; i < dog.length; i++) {
+    out[i] = Math.max(0, -dog[i] * gain)
+  }
+  return out
+}
+
+function applyMaskToStrength(
+  strength: Float32Array,
+  mask: { suppress: Float32Array; boost: Float32Array } | null,
+  suppressStrength = 1,
+  boostStrength = 1,
+): void {
+  if (!mask) return
+  const supMul = Math.max(0, suppressStrength)
+  const boostMul = Math.max(0, boostStrength)
+  for (let i = 0; i < strength.length; i++) {
+    const suppress = Math.min(1, mask.suppress[i] * supMul)
+    const boost = Math.min(1, mask.boost[i] * boostMul)
+    if (suppress >= 0.95) {
+      strength[i] = 0
+      continue
+    }
+    const factor = (1 - suppress) * (1 + boost)
+    strength[i] *= factor
+  }
+}
+
+function thresholdEdges(
+  strength: Float32Array,
+  width: number,
+  height: number,
+  highThresh: number,
+  hysteresisLow: number,
+): Uint8Array {
+  const out = new Uint8Array(strength.length)
+  const lowFrac = Math.max(0, Math.min(1, hysteresisLow))
+  if (lowFrac <= 0) {
+    for (let i = 0; i < strength.length; i++) {
+      if (strength[i] >= highThresh) out[i] = 1
+    }
+    return out
+  }
+
+  const lowThresh = highThresh * lowFrac
+  const strong = new Uint8Array(strength.length)
+  const weak = new Uint8Array(strength.length)
+  for (let i = 0; i < strength.length; i++) {
+    if (strength[i] >= highThresh) strong[i] = 1
+    else if (strength[i] >= lowThresh) weak[i] = 1
+  }
+
+  const queue: number[] = []
+  for (let i = 0; i < strong.length; i++) {
+    if (strong[i]) {
+      out[i] = 1
+      queue.push(i)
+    }
+  }
+
+  while (queue.length > 0) {
+    const i = queue.pop()!
+    const x = i % width
+    const y = (i / width) | 0
+    for (const [dx, dy] of NEIGHBORS) {
+      const nx = x + dx
+      const ny = y + dy
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
+      const ni = ny * width + nx
+      if (!weak[ni] || out[ni]) continue
+      out[ni] = 1
+      queue.push(ni)
+    }
+  }
+  return out
+}
 
 function traceEdgePaths(
   edges: Uint8Array,
@@ -298,14 +415,63 @@ function scaleImageDataToProc(
   return { data: scaled.data, width: procW, height: procH }
 }
 
+function filterPathsByCoherence(
+  paths: Point[][],
+  coherenceFilter: number,
+): Point[][] {
+  const frac = Math.max(0, Math.min(2, coherenceFilter))
+  if (frac <= 0 || paths.length === 0) return paths
+
+  const lengths = paths.map((p) => {
+    let len = 0
+    for (let i = 1; i < p.length; i++) {
+      len += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y)
+    }
+    return len
+  })
+  const sorted = [...lengths].sort((a, b) => a - b)
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 0
+  const minLen = median * frac
+  if (minLen <= 0) return paths
+
+  return paths.filter((_, i) => lengths[i] >= minLen)
+}
+
+function filterPathsByMask(
+  paths: Point[][],
+  mask: LineArtMaskData | null | undefined,
+  procW: number,
+  procH: number,
+  suppressStrength = 1,
+): Point[][] {
+  if (!mask) return paths
+  const { width: srcW, height: srcH, suppress } = mask
+  const supMul = Math.max(0, suppressStrength)
+
+  return paths.filter((path) => {
+    let sum = 0
+    for (const p of path) {
+      const fx = ((p.x + 0.5) / procW) * srcW - 0.5
+      const fy = ((p.y + 0.5) / procH) * srcH - 0.5
+      const x = Math.max(0, Math.min(srcW - 1, Math.round(fx)))
+      const y = Math.max(0, Math.min(srcH - 1, Math.round(fy)))
+      sum += suppress[y * srcW + x]
+    }
+    const avg = (sum / path.length) * supMul
+    return avg < 0.55
+  })
+}
+
 function edgesFromInput(
   imageData: ImageData,
   input: LineArtProcessInput,
   maxPx: number,
 ): { edges: Uint8Array; procW: number; procH: number; settings: LineArtSettings } {
   const { width: procW, height: procH, data } = scaleImageDataToProc(imageData, maxPx)
-  const { settings: rawSettings, contrast, brightness, invert } = input
+  const { settings: rawSettings, contrast, brightness, invert, mask } = input
   const settings = normalizeLineArtSettings(rawSettings)
+  const maskSuppressStrength = input.maskSuppressStrength ?? 1
+  const maskBoostStrength = input.maskBoostStrength ?? 1
 
   let gray = buildGrayscale(
     data,
@@ -318,12 +484,30 @@ function edgesFromInput(
     settings.blackPoint,
     settings.whitePoint,
   )
+  if (settings.bilateralSpatial > 0) {
+    gray = bilateralFilter(
+      gray,
+      procW,
+      procH,
+      settings.bilateralSpatial,
+      settings.bilateralRange,
+    )
+  }
   if (settings.smooth > 0) {
     gray = boxBlur(gray, procW, procH, Math.round(settings.smooth))
   }
 
   const dog = computeDog(gray, procW, procH, settings.sigma, settings.k)
-  const edges = binarizeEdges(dog, settings.threshold, settings.edgeGain)
+  const strength = edgeStrengthFromDog(dog, settings.edgeGain)
+  const sampledMask = sampleLineArtMask(mask ?? null, procW, procH)
+  applyMaskToStrength(strength, sampledMask, maskSuppressStrength, maskBoostStrength)
+  const edges = thresholdEdges(
+    strength,
+    procW,
+    procH,
+    settings.threshold,
+    settings.hysteresisLow,
+  )
   return { edges, procW, procH, settings }
 }
 
@@ -358,9 +542,17 @@ export function processLineArt(
   const simplifyPx = settings.simplify / Math.min(mmPerPxX, mmPerPxY)
 
   const pixelPaths = traceEdgePaths(edges, procW, procH, minLenPx)
+  let filteredPx = filterPathsByCoherence(pixelPaths, settings.coherenceFilter)
+  filteredPx = filterPathsByMask(
+    filteredPx,
+    input.mask,
+    procW,
+    procH,
+    input.maskSuppressStrength ?? 1,
+  )
   const paths: Point[][] = []
 
-  for (const pixelPath of pixelPaths) {
+  for (const pixelPath of filteredPx) {
     const simplified = simplifyRdp(pixelPath, simplifyPx)
     if (simplified.length < 2) continue
     const mmPath = simplified.map((p) => ({
@@ -384,7 +576,11 @@ export function processLineArt(
 
 export function captureLineArtSource(
   imageData: ImageData,
-  input: Pick<LineArtProcessInput, 'contrast' | 'brightness' | 'invert' | 'settings'>,
+  input: Pick<LineArtProcessInput, 'contrast' | 'brightness' | 'invert' | 'settings'> & {
+    mask?: LineArtMask | null
+    maskSuppressStrength?: number
+    maskBoostStrength?: number
+  },
 ): LineArtSource {
   const canvas = document.createElement('canvas')
   canvas.width = imageData.width
@@ -400,6 +596,11 @@ export function captureLineArtSource(
     brightness: input.brightness,
     invert: input.invert,
     settings: normalizeLineArtSettings(input.settings),
+    ...(input.mask ? { mask: input.mask } : {}),
+    ...(input.maskSuppressStrength != null
+      ? { maskSuppressStrength: input.maskSuppressStrength }
+      : {}),
+    ...(input.maskBoostStrength != null ? { maskBoostStrength: input.maskBoostStrength } : {}),
   }
 }
 

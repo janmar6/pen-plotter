@@ -74,6 +74,8 @@ const PRESET_TEMPLATES: PresetTemplate[] = [
       smooth: 1,
       simplify: 1.4,
       minLineLength: 1.8,
+      bilateralSpatial: 2,
+      hysteresisLow: 0.35,
     },
   },
   {
@@ -88,6 +90,8 @@ const PRESET_TEMPLATES: PresetTemplate[] = [
       smooth: 1,
       simplify: 1.6,
       minLineLength: 2.2,
+      bilateralSpatial: 3,
+      hysteresisLow: 0.4,
     },
   },
   {
@@ -102,6 +106,9 @@ const PRESET_TEMPLATES: PresetTemplate[] = [
       smooth: 2,
       simplify: 2.0,
       minLineLength: 2.8,
+      bilateralSpatial: 3,
+      hysteresisLow: 0.45,
+      coherenceFilter: 0.3,
     },
   },
 ]

@@ -5,7 +5,7 @@ import { formatLayerDuration, formatPlotDuration } from '@/core/plot-timing'
 import type { PlotPreviewLayer } from '@/core/plot-preview'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { usePlotPlayback } from '@/hooks/usePlotPlayback'
-import { reorderSceneObject } from '@/store/editor-store'
+import { reorderPlotLayer } from '@/store/editor-store'
 
 function roleLabel(role: PlotPreviewLayer['role']): string {
   if (role === 'content') return 'stroke'
@@ -70,7 +70,7 @@ export function PlotSidebar({ showEstimated = false }: PlotSidebarProps) {
     showFuturePreview,
     setShowFuturePreview,
   } = usePlotPlayback()
-  const [draggingObjectId, setDraggingObjectId] = useState<string | null>(null)
+  const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null)
 
   return (
     <section className="toolbar-plot-sidebar">
@@ -123,25 +123,25 @@ export function PlotSidebar({ showEstimated = false }: PlotSidebarProps) {
               <li
                 key={layer.id}
                 draggable
-                className={draggingObjectId === layer.objectId ? 'draw-order-dragging' : ''}
+                className={draggingLayerId === layer.id ? 'draw-order-dragging' : ''}
                 onDragStart={(e) => {
-                  setDraggingObjectId(layer.objectId)
+                  setDraggingLayerId(layer.id)
                   e.dataTransfer.effectAllowed = 'move'
-                  e.dataTransfer.setData('text/objectId', layer.objectId)
+                  e.dataTransfer.setData('text/layerId', layer.id)
                 }}
-                onDragEnd={() => setDraggingObjectId(null)}
+                onDragEnd={() => setDraggingLayerId(null)}
                 onDragEnter={(e) => {
                   e.preventDefault()
-                  const sourceObjectId = e.dataTransfer.getData('text/objectId')
-                  if (!sourceObjectId || sourceObjectId === layer.objectId) return
-                  reorderSceneObject(sourceObjectId, layer.objectId)
+                  const sourceLayerId = e.dataTransfer.getData('text/layerId')
+                  if (!sourceLayerId || sourceLayerId === layer.id) return
+                  reorderPlotLayer(sourceLayerId, layer.id)
                 }}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault()
-                  const sourceObjectId = e.dataTransfer.getData('text/objectId')
-                  if (!sourceObjectId || sourceObjectId === layer.objectId) return
-                  reorderSceneObject(sourceObjectId, layer.objectId)
+                  const sourceLayerId = e.dataTransfer.getData('text/layerId')
+                  if (!sourceLayerId || sourceLayerId === layer.id) return
+                  reorderPlotLayer(sourceLayerId, layer.id)
                 }}
               >
                 <button

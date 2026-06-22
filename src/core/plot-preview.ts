@@ -74,6 +74,34 @@ function roleSortKey(role: PlotPolylineRole): number {
   return i >= 0 ? i : ROLE_ORDER.length
 }
 
+export function collectSceneLayerIds(objects: Drawable[]): string[] {
+  const ids: string[] = []
+  for (const object of objects) {
+    const tagged = drawableToTaggedPolylines(object)
+    if (tagged.length === 0) continue
+    const roles = [...new Set(tagged.map((t) => t.role))].sort(
+      (a, b) => roleSortKey(a) - roleSortKey(b),
+    )
+    for (const role of roles) {
+      ids.push(`${object.id}:${role}`)
+    }
+  }
+  return ids
+}
+
+export function normalizeSceneLayerOrder(
+  objects: Drawable[],
+  layerOrder?: string[],
+): string[] {
+  const valid = new Set(collectSceneLayerIds(objects))
+  const kept = (layerOrder ?? []).filter((id) => valid.has(id))
+  const keptSet = new Set(kept)
+  for (const id of collectSceneLayerIds(objects)) {
+    if (!keptSet.has(id)) kept.push(id)
+  }
+  return kept
+}
+
 function baseObjectLabel(object: Drawable): string {
   switch (object.type) {
     case 'line':
@@ -167,10 +195,8 @@ export function compileSceneToPreviewPlan(
     )
   }
 
-  const layers: PlotPreviewLayer[] = []
-  const allMoves: PlotMove[] = []
-  const allSegments: PreviewSegment[] = []
-  let moveCursor = 0
+  const layerDrafts: PlotPreviewLayer[] = []
+  const layerMoves = new Map<string, PlotMove[]>()
 
   for (const object of scene.objects) {
     const tagged = drawableToTaggedPolylines(object)
@@ -188,32 +214,74 @@ export function compileSceneToPreviewPlan(
         dot,
       }))
 
-      const layerPlan = planStrokes(polylines, profile, [])
+      const layerPlan = planStrokes(polylines, profile, [], {
+        optimizeOrder: options.optimizeOrder ?? false,
+      })
       if (layerPlan.moves.length === 0) continue
 
       const layerId = `${object.id}:${role}`
-      const moveStartIndex = moveCursor
-      const moveEndIndex = moveCursor + layerPlan.moves.length - 1
-
-      layers.push({
+      layerMoves.set(layerId, layerPlan.moves)
+      layerDrafts.push({
         id: layerId,
         objectId: object.id,
         label: roleLayerLabel(object, role),
         objectType: object.type,
         role,
-        moveStartIndex,
-        moveEndIndex,
+        moveStartIndex: 0,
+        moveEndIndex: 0,
         moveCount: layerPlan.moves.length,
         durationSec: 0,
         startSec: 0,
         endSec: 0,
-        order: layers.length,
+        order: 0,
       })
-
-      allSegments.push(...movesToSegments(layerPlan.moves, layerId, moveStartIndex))
-      allMoves.push(...layerPlan.moves)
-      moveCursor += layerPlan.moves.length
     }
+  }
+
+  const orderedLayerIds = normalizeSceneLayerOrder(scene.objects, scene.layerOrder)
+  const layerById = new Map(layerDrafts.map((l) => [l.id, l]))
+  const layers: PlotPreviewLayer[] = []
+  const allMoves: PlotMove[] = []
+  const allSegments: PreviewSegment[] = []
+  let moveCursor = 0
+
+  for (const layerId of orderedLayerIds) {
+    const draft = layerById.get(layerId)
+    const layerPlanMoves = layerMoves.get(layerId)
+    if (!draft || !layerPlanMoves) continue
+
+    const moveStartIndex = moveCursor
+    const moveEndIndex = moveCursor + layerPlanMoves.length - 1
+
+    layers.push({
+      ...draft,
+      moveStartIndex,
+      moveEndIndex,
+      moveCount: layerPlanMoves.length,
+      order: layers.length,
+    })
+
+    allSegments.push(...movesToSegments(layerPlanMoves, layerId, moveStartIndex))
+    allMoves.push(...layerPlanMoves)
+    moveCursor += layerPlanMoves.length
+  }
+
+  for (const draft of layerDrafts) {
+    if (orderedLayerIds.includes(draft.id)) continue
+    const layerPlanMoves = layerMoves.get(draft.id)
+    if (!layerPlanMoves) continue
+    const moveStartIndex = moveCursor
+    const moveEndIndex = moveCursor + layerPlanMoves.length - 1
+    layers.push({
+      ...draft,
+      moveStartIndex,
+      moveEndIndex,
+      moveCount: layerPlanMoves.length,
+      order: layers.length,
+    })
+    allSegments.push(...movesToSegments(layerPlanMoves, draft.id, moveStartIndex))
+    allMoves.push(...layerPlanMoves)
+    moveCursor += layerPlanMoves.length
   }
 
   const bounds =

@@ -1,4 +1,5 @@
 import type { MachineProfile, PlotMove, PlotPlan, PlotPolyline } from './plot-model'
+import { optimizePolylineOrder } from './path-optimizer'
 
 function updateBounds(
   bounds: PlotPlan['bounds'],
@@ -13,15 +14,26 @@ function updateBounds(
   }
 }
 
+export type StrokePlanningOptions = {
+  optimizeOrder?: boolean
+}
+
 export function planStrokes(
   polylines: PlotPolyline[],
   profile: MachineProfile,
   warnings: string[] = [],
+  options: StrokePlanningOptions = {},
 ): PlotPlan {
   const moves: PlotMove[] = []
   let bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
+  const optimizeOrder = options.optimizeOrder ?? true
 
-  for (const poly of polylines) {
+  const ordered =
+    optimizeOrder && polylines.length > 1
+      ? optimizePolylineOrder(polylines)
+      : polylines.filter((p) => p.dot || p.points.length >= 2)
+
+  for (const poly of ordered) {
     if (poly.dot && poly.points.length >= 1) {
       const p = poly.points[0]
       moves.push({ x: p.x, y: p.y, pen: 'up', feed: profile.travelFeedMmMin })

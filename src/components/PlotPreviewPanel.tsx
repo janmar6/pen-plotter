@@ -207,6 +207,7 @@ function drawPreview(
     preview.moves,
     preview.moveTimings,
     scrubTimeSec,
+    preview.segments,
   )
   if (currentMove) {
     const toolhead = toScreen(currentMove.x, currentMove.y)

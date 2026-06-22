@@ -216,6 +216,32 @@ export function transformSceneForPageRotation(
   })
 }
 
+/** Point that stays fixed when resizing via a Konva Transformer anchor. */
+export function getResizeFixedPoint(bounds: Bounds, anchor: string): Point {
+  const cx = (bounds.minX + bounds.maxX) / 2
+  const cy = (bounds.minY + bounds.maxY) / 2
+  switch (anchor) {
+    case 'top-left':
+      return { x: bounds.maxX, y: bounds.maxY }
+    case 'top-right':
+      return { x: bounds.minX, y: bounds.maxY }
+    case 'bottom-left':
+      return { x: bounds.maxX, y: bounds.minY }
+    case 'bottom-right':
+      return { x: bounds.minX, y: bounds.minY }
+    case 'middle-left':
+      return { x: bounds.maxX, y: cy }
+    case 'middle-right':
+      return { x: bounds.minX, y: cy }
+    case 'top-center':
+      return { x: cx, y: bounds.maxY }
+    case 'bottom-center':
+      return { x: cx, y: bounds.minY }
+    default:
+      return { x: cx, y: cy }
+  }
+}
+
 export function getObjectBounds(object: Drawable): Bounds | null {
   const points = getObjectPoints(object)
   if (points.length === 0) return null
@@ -271,9 +297,15 @@ export function getObjectPoints(object: Drawable): Point[] {
         },
       ]
     case 'lineArt':
-      return object.paths.flatMap((path) =>
-        path.map((p) => ({ x: p.x + object.x, y: p.y + object.y })),
-      )
+      return [
+        { x: object.x, y: object.y },
+        { x: object.x + object.widthMm, y: object.y },
+        { x: object.x + object.widthMm, y: object.y + object.heightMm },
+        { x: object.x, y: object.y + object.heightMm },
+        ...object.paths.flatMap((path) =>
+          path.map((p) => ({ x: p.x + object.x, y: p.y + object.y })),
+        ),
+      ]
   }
 }
 
@@ -415,7 +447,13 @@ export function transformObject(
     }
     case 'pixelGrid': {
       const uniform = (Math.abs(scaleX) + Math.abs(scaleY)) / 2
-      const [origin] = transformPoints([{ x: object.x, y: object.y }], center, rotationDeg, 1, 1)
+      const [origin] = transformPoints(
+        [{ x: object.x, y: object.y }],
+        center,
+        rotationDeg,
+        scaleX,
+        scaleY,
+      )
       return {
         ...object,
         x: origin.x,

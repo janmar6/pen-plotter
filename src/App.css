@@ -1793,6 +1793,222 @@ body {
   align-items: start;
 }
 
+.png-import-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  align-self: start;
+}
+
+.png-compare-paint {
+  touch-action: none;
+}
+
+.png-compare-tool-suppress,
+.png-compare-tool-boost {
+  cursor: crosshair;
+}
+
+.png-compare-tool-erase {
+  cursor: cell;
+}
+
+.png-compare-paint {
+  cursor: none;
+}
+
+.png-brush-cursor-ring {
+  position: absolute;
+  pointer-events: none;
+  z-index: 5;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+}
+
+.png-compare-after-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+
+.png-compare-layer-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.png-compare-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.png-compare-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.png-compare-toggle {
+  font-family: var(--font-display);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.3rem 0.55rem;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+  color: inherit;
+  box-shadow: var(--shadow-sm);
+}
+
+.png-compare-toggle:hover:not(:disabled) {
+  background: var(--paper-dark);
+}
+
+.png-compare-toggle.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.png-compare-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.png-compare-mask-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.png-compare-mask-overlay-hidden {
+  visibility: hidden;
+}
+
+.line-art-mask-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.line-art-mask-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.line-art-mask-toolbar-sep {
+  width: 1px;
+  height: 1.25rem;
+  background: var(--ink-faint);
+  margin: 0 0.1rem;
+}
+
+.line-art-mask-mode,
+.line-art-mask-tool,
+.line-art-mask-clear {
+  font-family: var(--font-display);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.3rem 0.5rem;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+  color: inherit;
+  box-shadow: var(--shadow-sm);
+}
+
+.line-art-mask-mode:hover,
+.line-art-mask-tool:hover,
+.line-art-mask-clear:hover:not(:disabled) {
+  background: var(--paper-dark);
+}
+
+.line-art-mask-mode.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.line-art-mask-tool.suppress.active {
+  border-color: #c44;
+  background: rgba(200, 68, 68, 0.12);
+}
+
+.line-art-mask-tool.boost.active {
+  border-color: #3a8;
+  background: rgba(58, 136, 88, 0.12);
+}
+
+.line-art-mask-tool.erase.active {
+  border-color: var(--ink-muted);
+  background: var(--paper-dark);
+}
+
+.line-art-mask-tool:disabled,
+.line-art-mask-clear:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.line-art-mask-brush-size {
+  margin: 0;
+}
+
+.line-art-mask-sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem 0.75rem;
+}
+
+.png-import-advanced {
+  border: 2px solid var(--ink-faint);
+  border-radius: var(--radius);
+  padding: 0.35rem 0.55rem;
+  background: var(--paper-dark);
+}
+
+.png-import-advanced-summary {
+  font-family: var(--font-display);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.png-import-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.png-import-advanced-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem 0.75rem;
+  margin-top: 0.45rem;
+}
+
+@media (max-width: 960px) {
+  .line-art-mask-sliders,
+  .png-import-advanced-body {
+    grid-template-columns: 1fr;
+  }
+}
+
 .png-compare {
   position: relative;
   width: 100%;
@@ -1801,8 +2017,7 @@ body {
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--surface);
-  cursor: ew-resize;
-  touch-action: none;
+  cursor: default;
   user-select: none;
   align-self: start;
   box-shadow: var(--shadow);

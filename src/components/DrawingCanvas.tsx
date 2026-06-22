@@ -3,9 +3,12 @@ import { Group, Layer, Line, Rect, Stage, Transformer } from 'react-konva'
 import type Konva from 'konva'
 import { getPaperDimensions } from '@/core/canvas-sizes'
 import {
+  type Bounds,
   boundsIntersect,
   distance,
   getObjectBounds,
+  getObjectPivot,
+  getResizeFixedPoint,
   getShapeNodePosition,
   rectFromPoints,
   rectangleFromNodeTransform,
@@ -102,6 +105,8 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   const dragNodeStart = useRef<Map<string, Point>>(new Map())
   const transformSnapshot = useRef<{
     center: Point
+    pivot: Point
+    bounds: Bounds
     rotation: number
     scaleX: number
     scaleY: number
@@ -536,8 +541,12 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
     setTransformPreview(null)
     setTransformingId(obj.id)
 
+    const objBounds = getObjectBounds(obj)
+
     transformSnapshot.current = {
       center: { x: 0, y: 0 },
+      pivot: getObjectPivot(obj),
+      bounds: objBounds ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
       rotation: node.rotation(),
       scaleX: node.scaleX(),
       scaleY: node.scaleY(),
@@ -595,7 +604,6 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
     const scaleX = node.scaleX() / snap.scaleX
     const scaleY = node.scaleY() / snap.scaleY
     const rotation = node.rotation() - snap.rotation
-    const origin = { x: node.x() + node.offsetX(), y: node.y() + node.offsetY() }
 
     if (selectedObject.type === 'text') {
       if (ctrlHeld && Math.abs(rotation) > 0.01) {
@@ -640,7 +648,12 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         let rot = rotation
         if (ctrlHeld) rot = snapRotation(rot)
         if (rot !== 0 || scaleX !== 1 || scaleY !== 1) {
-          applyTransformSelection(origin, rot, scaleX, scaleY)
+          const activeAnchor = transformerRef.current?.getActiveAnchor() ?? ''
+          const pivot =
+            activeAnchor && snap.bounds
+              ? getResizeFixedPoint(snap.bounds, activeAnchor)
+              : snap.pivot
+          applyTransformSelection(pivot, rot, scaleX, scaleY)
         }
       }
     }
@@ -843,7 +856,6 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
               zoom={zoom}
               pan={pan}
               containerRect={containerRect}
-              ctrlHeld={ctrlHeld}
             />
           )}
           {selectedObject.type === 'line' && (

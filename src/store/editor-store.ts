@@ -12,6 +12,7 @@ import {
 } from '@/core/geometry'
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
 import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
+import { normalizeSceneLayerOrder } from '@/core/plot-preview'
 import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
 import {
   DEFAULT_FAT_TEXT,
@@ -685,7 +686,21 @@ export function reorderSceneObject(sourceId: string, targetId: string) {
     if (from < 0 || to < 0) return
     const [moved] = objects.splice(from, 1)
     objects.splice(to, 0, moved)
-    state = { ...state, scene: { objects } }
+    state = { ...state, scene: { ...state.scene, objects } }
+  })
+}
+
+export function reorderPlotLayer(sourceLayerId: string, targetLayerId: string) {
+  if (!sourceLayerId || !targetLayerId || sourceLayerId === targetLayerId) return
+  commit(() => {
+    const order = normalizeSceneLayerOrder(state.scene.objects, state.scene.layerOrder)
+    const from = order.indexOf(sourceLayerId)
+    const to = order.indexOf(targetLayerId)
+    if (from < 0 || to < 0) return
+    const next = [...order]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    state = { ...state, scene: { ...state.scene, layerOrder: next } }
   })
 }
 

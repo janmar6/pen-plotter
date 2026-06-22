@@ -16,10 +16,9 @@ type Props = {
   zoom: number
   pan: { x: number; y: number }
   containerRect: DOMRect
-  ctrlHeld: boolean
 }
 
-export function RotationHandle({ object, zoom, pan, containerRect, ctrlHeld }: Props) {
+export function RotationHandle({ object, zoom, pan, containerRect }: Props) {
   const snapshot = useRef<Drawable | null>(null)
   const startPointerAngle = useRef(0)
   const baseRotation = useRef(0)
@@ -47,7 +46,7 @@ export function RotationHandle({ object, zoom, pan, containerRect, ctrlHeld }: P
         const angle = Math.atan2(pointer.y - pivot.y, pointer.x - pivot.x)
         let deltaDeg = ((angle - startPointerAngle.current) * 180) / Math.PI
 
-        if (ctrlHeld) {
+        if (ev.ctrlKey || ev.metaKey) {
           const target = baseRotation.current + deltaDeg
           deltaDeg = snapRotation(target) - baseRotation.current
         }
@@ -65,7 +64,7 @@ export function RotationHandle({ object, zoom, pan, containerRect, ctrlHeld }: P
       window.addEventListener('mousemove', onMove)
       window.addEventListener('mouseup', onUp)
     },
-    [object, containerRect, pan, zoom, ctrlHeld],
+    [object, containerRect, pan, zoom],
   )
 
   if (!anchor) return null

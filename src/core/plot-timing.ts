@@ -108,8 +108,27 @@ export function interpolatePositionAtTime(
   moves: PlotMove[],
   timings: MoveTiming[],
   timeSec: number,
+  segments?: Array<{ x1: number; y1: number; x2: number; y2: number; pen: 'up' | 'down'; moveIndex: number }>,
 ): { x: number; y: number; pen: 'up' | 'down' } | null {
   if (moves.length === 0) return null
+
+  if (segments && segments.length > 0) {
+    for (const seg of segments) {
+      const endTime = timings[seg.moveIndex]?.cumulativeSec ?? 0
+      const startTime =
+        seg.moveIndex > 0 ? timings[seg.moveIndex - 1]?.cumulativeSec ?? 0 : 0
+      if (timeSec > endTime) continue
+      const span = endTime - startTime
+      const t = span > 0 ? Math.max(0, Math.min(1, (timeSec - startTime) / span)) : 1
+      return {
+        x: seg.x1 + (seg.x2 - seg.x1) * t,
+        y: seg.y1 + (seg.y2 - seg.y1) * t,
+        pen: seg.pen,
+      }
+    }
+    const last = moves[moves.length - 1]
+    return { x: last.x, y: last.y, pen: last.pen }
+  }
 
   const idx = moveIndexForTime(timings, timeSec)
   const move = moves[idx]

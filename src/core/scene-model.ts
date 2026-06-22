@@ -91,6 +91,21 @@ export type LineArtSettings = {
   whitePoint: number
   /** Multiplier on edge strength before thresholding. */
   edgeGain: number
+  /** Bilateral spatial radius (px) — edge-aware texture smoothing; 0 = off. */
+  bilateralSpatial: number
+  /** Bilateral tonal range (0–1) — higher merges more local contrast. */
+  bilateralRange: number
+  /** Weak-edge fraction of main threshold for hysteresis; 0 = simple cutoff. */
+  hysteresisLow: number
+  /** Drop short isolated paths below this × median length; 0 = off. */
+  coherenceFilter: number
+}
+
+/** Brush mask stored with line art — R = suppress, G = boost (0–255 each). */
+export type LineArtMask = {
+  dataUrl: string
+  width: number
+  height: number
 }
 
 /** Stored so imported line art can be re-edited from the original image. */
@@ -102,6 +117,11 @@ export type LineArtSource = {
   brightness: number
   invert: boolean
   settings: LineArtSettings
+  mask?: LineArtMask
+  /** How strongly suppress mask removes edges (0–1). */
+  maskSuppressStrength?: number
+  /** How strongly boost mask keeps detail (0–1). */
+  maskBoostStrength?: number
 }
 
 export type LineArt = DrawableBase & {
@@ -173,6 +193,8 @@ export type NewDrawable =
 
 export type Scene = {
   objects: Drawable[]
+  /** Plot layer ids (`objectId:role`) in draw order. */
+  layerOrder?: string[]
 }
 
 export type Tool =
@@ -203,4 +225,5 @@ export type ProjectFile = {
   /** @deprecated Loaded for backward compatibility. */
   orientation?: CanvasOrientation
   objects: Drawable[]
+  layerOrder?: string[]
 }
