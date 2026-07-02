@@ -57,6 +57,8 @@ export type PlotPolyline = {
   closed: boolean
   /** Pen tap at first point (no stroke — for fill dots). */
   dot?: boolean
+  /** Overrides profile.drawFeedMmMin for this stroke's pen-down moves (mm/min). */
+  feed?: number
 }
 
 export type PlotMove = {

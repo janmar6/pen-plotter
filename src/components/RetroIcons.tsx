@@ -86,6 +86,28 @@ export function RetroTargetIcon({ className, size = 16 }: IconProps) {
   )
 }
 
+export function RetroSpeedIcon({ className, size = 16 }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden
+    >
+      <path
+        d="M1 13a7 7 0 0 1 14 0"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="square"
+      />
+      <path d="M8 13l4-5.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+      <circle cx="8" cy="13" r="1.2" fill="currentColor" />
+    </svg>
+  )
+}
+
 export function RetroImageIcon({ className, size = 16 }: IconProps) {
   return (
     <svg

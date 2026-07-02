@@ -22,6 +22,7 @@ import { ESTONIAN_MONTHS, generateNotebookPage } from '@/core/notebook-generator
 import { generateDotCalibrationChart, type DotCalibrationOptions } from '@/core/dot-calibration'
 import { DrawingCanvas } from './DrawingCanvas'
 import { DotCalibrationDialog } from './DotCalibrationDialog'
+import { SpeedCalibrationDialog } from './SpeedCalibrationDialog'
 import {
   loadPanelMode,
   PlotPreviewPanel,
@@ -47,6 +48,7 @@ export function Editor() {
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
   const [notebookDialogOpen, setNotebookDialogOpen] = useState(false)
   const [dotCalibrationDialogOpen, setDotCalibrationDialogOpen] = useState(false)
+  const [speedCalibrationDialogOpen, setSpeedCalibrationDialogOpen] = useState(false)
   const [notebookClearConfirm, setNotebookClearConfirm] = useState<{ year: number; month: number } | null>(
     null,
   )
@@ -60,7 +62,8 @@ export function Editor() {
     pngDialog !== null ||
     notebookDialogOpen ||
     notebookClearConfirm !== null ||
-    dotCalibrationDialogOpen
+    dotCalibrationDialogOpen ||
+    speedCalibrationDialogOpen
 
   const handleDotCalibrationGenerate = useCallback((options: DotCalibrationOptions) => {
     addObjects(generateDotCalibrationChart(options))
@@ -252,6 +255,7 @@ export function Editor() {
         onImportPng={openImageImport}
         onOpenNotebookGenerator={() => setNotebookDialogOpen(true)}
         onOpenDotCalibration={() => setDotCalibrationDialogOpen(true)}
+        onOpenSpeedCalibration={() => setSpeedCalibrationDialogOpen(true)}
       />
       <div className="editor-workspace">
         {previewMode !== 'maximized' && <WorkspaceMenuBar />}
@@ -309,6 +313,9 @@ export function Editor() {
           onGenerate={handleDotCalibrationGenerate}
           onCancel={() => setDotCalibrationDialogOpen(false)}
         />
+      )}
+      {speedCalibrationDialogOpen && (
+        <SpeedCalibrationDialog onCancel={() => setSpeedCalibrationDialogOpen(false)} />
       )}
       {notebookClearConfirm && (
         <ConfirmDialog

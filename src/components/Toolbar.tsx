@@ -32,7 +32,7 @@ import {
 } from '@/store/editor-store'
 import { PlotDurationDisplay, PlotSidebar } from './PlotSidebar'
 import { PatternOffsetPad } from './PatternOffsetPad'
-import { RetroCalendarIcon, RetroImageIcon, RetroTargetIcon } from './RetroIcons'
+import { RetroCalendarIcon, RetroImageIcon, RetroSpeedIcon, RetroTargetIcon } from './RetroIcons'
 import { SliderRow } from './SliderRow'
 
 const DEFAULT_FONT_SIZE_MM = 4
@@ -64,6 +64,7 @@ type ToolbarProps = {
   onImportPng?: (file: File) => void
   onOpenNotebookGenerator?: () => void
   onOpenDotCalibration?: () => void
+  onOpenSpeedCalibration?: () => void
 }
 
 export function Toolbar({
@@ -72,6 +73,7 @@ export function Toolbar({
   onImportPng,
   onOpenNotebookGenerator,
   onOpenDotCalibration,
+  onOpenSpeedCalibration,
 }: Readonly<ToolbarProps>) {
   const {
     tool,
@@ -164,6 +166,17 @@ export function Toolbar({
                 <RetroTargetIcon size={18} />
               </span>
               <span className="tool-label">Calibrate</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="Download a speed calibration G-code chart"
+              onClick={() => onOpenSpeedCalibration?.()}
+            >
+              <span className="tool-icon tool-icon-svg">
+                <RetroSpeedIcon size={18} />
+              </span>
+              <span className="tool-label">Speed test</span>
             </button>
           </div>
         </section>

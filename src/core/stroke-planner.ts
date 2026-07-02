@@ -45,19 +45,20 @@ export function planStrokes(
     if (poly.points.length < 2) continue
 
     const [first, ...rest] = poly.points
+    const drawFeed = poly.feed ?? profile.drawFeedMmMin
 
     moves.push({ x: first.x, y: first.y, pen: 'up', feed: profile.travelFeedMmMin })
     bounds = updateBounds(bounds, first.x, first.y)
 
-    moves.push({ x: first.x, y: first.y, pen: 'down', feed: profile.drawFeedMmMin })
+    moves.push({ x: first.x, y: first.y, pen: 'down', feed: drawFeed })
 
     for (const p of rest) {
-      moves.push({ x: p.x, y: p.y, pen: 'down', feed: profile.drawFeedMmMin })
+      moves.push({ x: p.x, y: p.y, pen: 'down', feed: drawFeed })
       bounds = updateBounds(bounds, p.x, p.y)
     }
 
     if (poly.closed && rest.length > 0) {
-      moves.push({ x: first.x, y: first.y, pen: 'down', feed: profile.drawFeedMmMin })
+      moves.push({ x: first.x, y: first.y, pen: 'down', feed: drawFeed })
     }
   }
 
