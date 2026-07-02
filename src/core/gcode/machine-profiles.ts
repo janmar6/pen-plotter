@@ -13,8 +13,8 @@ export const NEPTUNE4_PEN: MachineProfile = {
   // reccomended max print size is 225x225, but physical dimensions are 235x235
   bedWidthMm: 235,
   bedHeightMm: 235,
-  penOffsetX: 40,
-  penOffsetY: 15,
+  penOffsetX: 42,
+  penOffsetY: 15.5,
   useServo: false,
   servoAngleUp: 0,
   servoAngleDown: 90,
