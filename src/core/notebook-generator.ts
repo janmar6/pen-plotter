@@ -86,7 +86,7 @@ function dayListContent(year: number, month: number, startDay: number, count: nu
   const lines: string[] = []
   for (let i = 0; i < count; i++) {
     const day = startDay + i
-    lines.push(`${day} ${weekdayLetter(year, month, day)}`)
+    lines.push(`${String(day).padStart(2, ' ')} ${weekdayLetter(year, month, day)}`)
   }
   return lines.join('\n')
 }
