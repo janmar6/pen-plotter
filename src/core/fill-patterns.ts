@@ -8,6 +8,8 @@ export type FillStyle = {
   sizeMm: number
   /** Circle radius for the circles pattern (mm). */
   circleSizeMm?: number
+  /** Dot diameter for the dots/hex patterns (mm) — real pen motion, not a single touch. */
+  dotSizeMm?: number
   /** Pattern shift in mm — range ±sizeMm. */
   offsetX?: number
   offsetY?: number
@@ -19,6 +21,7 @@ export type FillStyle = {
 
 export const DEFAULT_PATTERN_SIZE_MM = 5
 export const DEFAULT_CIRCLE_SIZE_MM = 2
+export const DEFAULT_DOT_SIZE_MM = 0.25
 
 const CIRCLE_BOUNDARY_SEGMENTS = 64
 const CHAIN_EPS = 0.05
@@ -329,14 +332,16 @@ export function generateFillPattern(boundary: Point[], fill: FillStyle): FillPat
       break
     }
     case 'dots': {
+      const dotR = (fill.dotSizeMm ?? DEFAULT_DOT_SIZE_MM) / 2
       for (const p of squareGridPoints(minX - pitch, minY - pitch, maxX + pitch, maxY + pitch, pitch, ox, oy)) {
-        if (pointInPolygon(p, boundary)) paths.push({ points: [p], dot: true })
+        if (pointInPolygon(p, boundary)) pushClippedPolyline(paths, circlePolyline(p, dotR), boundary)
       }
       break
     }
     case 'hex': {
+      const dotR = (fill.dotSizeMm ?? DEFAULT_DOT_SIZE_MM) / 2
       for (const p of hexGridPoints(minX - pitch, minY - pitch, maxX + pitch, maxY + pitch, pitch, ox, oy)) {
-        if (pointInPolygon(p, boundary)) paths.push({ points: [p], dot: true })
+        if (pointInPolygon(p, boundary)) pushClippedPolyline(paths, circlePolyline(p, dotR), boundary)
       }
       break
     }

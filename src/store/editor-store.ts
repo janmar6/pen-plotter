@@ -11,7 +11,7 @@ import {
   translateObject,
 } from '@/core/geometry'
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
-import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
+import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_DOT_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
 import { normalizeSceneLayerOrder } from '@/core/plot-preview'
 import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
 import {
@@ -53,6 +53,7 @@ export type EditorState = {
   fillPattern: FillPatternId
   patternSize: number
   patternCircleSize: number
+  patternDotSize: number
   patternOffsetX: number
   patternOffsetY: number
   hideOutline: boolean
@@ -82,6 +83,7 @@ let state: EditorState = {
   fillPattern: 'none',
   patternSize: DEFAULT_PATTERN_SIZE_MM,
   patternCircleSize: DEFAULT_CIRCLE_SIZE_MM,
+  patternDotSize: DEFAULT_DOT_SIZE_MM,
   patternOffsetX: 0,
   patternOffsetY: 0,
   hideOutline: false,
@@ -107,6 +109,9 @@ function buildFill(): FillStyle | undefined {
   }
   if (state.fillPattern === 'circles') {
     fill.circleSizeMm = state.patternCircleSize
+  }
+  if (state.fillPattern === 'dots' || state.fillPattern === 'hex') {
+    fill.dotSizeMm = state.patternDotSize
   }
   if (state.hideOutline) {
     fill.hideOutline = true
@@ -325,6 +330,33 @@ export function setPatternCircleSize(sizeMm: number) {
         objects: state.scene.objects.map((obj) => {
           if (!ids.includes(obj.id) || !isFillable(obj) || obj.fill?.pattern !== 'circles') return obj
           return { ...obj, fill: { ...obj.fill, circleSizeMm: sizeMm } }
+        }),
+      },
+    }
+  })
+}
+
+export function setPatternDotSize(sizeMm: number) {
+  state = { ...state, patternDotSize: sizeMm }
+  const selected = new Set(state.selectedIds)
+  const ids = state.scene.objects
+    .filter(
+      (o) =>
+        selected.has(o.id) && isFillable(o) && (o.fill?.pattern === 'dots' || o.fill?.pattern === 'hex'),
+    )
+    .map((o) => o.id)
+  if (ids.length === 0) {
+    notify()
+    return
+  }
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!ids.includes(obj.id) || !isFillable(obj) || !obj.fill) return obj
+          if (obj.fill.pattern !== 'dots' && obj.fill.pattern !== 'hex') return obj
+          return { ...obj, fill: { ...obj.fill, dotSizeMm: sizeMm } }
         }),
       },
     }

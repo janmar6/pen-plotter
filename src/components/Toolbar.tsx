@@ -1,5 +1,10 @@
 import { useRef } from 'react'
-import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_PATTERN_SIZE_MM, type FillPatternId } from '@/core/fill-patterns'
+import {
+  DEFAULT_CIRCLE_SIZE_MM,
+  DEFAULT_DOT_SIZE_MM,
+  DEFAULT_PATTERN_SIZE_MM,
+  type FillPatternId,
+} from '@/core/fill-patterns'
 import { HERSHEY_FONTS } from '@/fonts/hershey'
 import {
   isFillable,
@@ -18,6 +23,7 @@ import {
   setLineSpacing,
   setTextFont,
   setPatternCircleSize,
+  setPatternDotSize,
   updateTextFont,
   updateTextFontSize,
   setPatternSize,
@@ -75,6 +81,7 @@ export function Toolbar({
     fillPattern,
     patternSize,
     patternCircleSize,
+    patternDotSize,
     patternOffsetX,
     patternOffsetY,
     hideOutline,
@@ -91,6 +98,7 @@ export function Toolbar({
   const displayFillPattern = selectedFillable?.fill?.pattern ?? fillPattern
   const displayPatternSize = selectedFillable?.fill?.sizeMm ?? patternSize
   const displayCircleSize = selectedFillable?.fill?.circleSizeMm ?? patternCircleSize
+  const displayDotSize = selectedFillable?.fill?.dotSizeMm ?? patternDotSize
   const displayOffsetX = selectedFillable?.fill?.offsetX ?? patternOffsetX
   const displayOffsetY = selectedFillable?.fill?.offsetY ?? patternOffsetY
   const displayHideOutline = selectedFillable?.fill?.hideOutline ?? hideOutline
@@ -287,6 +295,18 @@ export function Toolbar({
               value={displayCircleSize}
               onChange={setPatternCircleSize}
               onReset={() => setPatternCircleSize(DEFAULT_CIRCLE_SIZE_MM)}
+            />
+          )}
+          {displayFillPattern !== 'none' && (displayFillPattern === 'dots' || displayFillPattern === 'hex') && (
+            <SliderRow
+              label="Dot size (mm)"
+              min={0.05}
+              max={0.5}
+              step={0.05}
+              value={displayDotSize}
+              onChange={setPatternDotSize}
+              onReset={() => setPatternDotSize(DEFAULT_DOT_SIZE_MM)}
+              format={(v) => v.toFixed(2)}
             />
           )}
           {tool === 'polygon' && (
