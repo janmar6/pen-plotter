@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CANVAS_SIZES } from '@/core/canvas-sizes'
+import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
 import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
 import { downloadProject } from '@/core/persistence'
 import { loadProjectFromFile } from '@/core/file-drop'
+import { applySpeedPreset } from '@/core/speed-presets'
 import { useColorScheme } from '@/hooks/useColorScheme'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import type { ColorSchemePreference } from '@/color-scheme'
@@ -107,7 +109,8 @@ export function WorkspaceMenuBar() {
   const menuRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const { preference: themePreference, setPreference: setThemePreference } = useColorScheme()
-  const { canRedo, canUndo, scene, canvasSize, pageRotation, gridSnapEnabled, gridSizeMm } = useEditorStore()
+  const { canRedo, canUndo, scene, canvasSize, pageRotation, gridSnapEnabled, gridSizeMm, speedPreset } =
+    useEditorStore()
 
   useEffect(() => {
     const onDown = (event: MouseEvent) => {
@@ -151,7 +154,8 @@ export function WorkspaceMenuBar() {
                 label="Export G-code"
                 disabled={scene.objects.length === 0}
                 onClick={() => {
-                  const { gcode, plan } = compileSceneToGcode(scene, canvasSize, pageRotation)
+                  const profile = applySpeedPreset(NEPTUNE4_PEN, speedPreset)
+                  const { gcode, plan } = compileSceneToGcode(scene, canvasSize, pageRotation, { profile })
                   if (plan.warnings.length > 0) {
                     const proceed = globalThis.confirm(
                       `Export warnings:\n\n${plan.warnings.join('\n')}\n\nExport G-code anyway?`,

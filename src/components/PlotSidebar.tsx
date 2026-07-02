@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { CANVAS_SIZES } from '@/core/canvas-sizes'
+import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
 import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
 import { formatLayerDuration, formatPlotDuration } from '@/core/plot-timing'
+import { applySpeedPreset } from '@/core/speed-presets'
 import type { PlotPreviewLayer } from '@/core/plot-preview'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { usePlotPlayback } from '@/hooks/usePlotPlayback'
@@ -30,7 +32,7 @@ export function PlotDurationDisplay() {
 }
 
 function PlotExportButton() {
-  const { scene, canvasSize, pageRotation } = useEditorStore()
+  const { scene, canvasSize, pageRotation, speedPreset } = useEditorStore()
 
   return (
     <button
@@ -38,7 +40,8 @@ function PlotExportButton() {
       className="action-btn primary-export plot-sidebar-export"
       disabled={scene.objects.length === 0}
       onClick={() => {
-        const { gcode, plan } = compileSceneToGcode(scene, canvasSize, pageRotation)
+        const profile = applySpeedPreset(NEPTUNE4_PEN, speedPreset)
+        const { gcode, plan } = compileSceneToGcode(scene, canvasSize, pageRotation, { profile })
         if (plan.warnings.length > 0) {
           const proceed = globalThis.confirm(
             `Export warnings:\n\n${plan.warnings.join('\n')}\n\nExport G-code anyway?`,

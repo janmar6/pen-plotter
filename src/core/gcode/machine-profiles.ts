@@ -25,7 +25,8 @@ export const NEPTUNE4_PEN: MachineProfile = {
   zDwellUpMs: 50,
   zDwellDownMs: 80,
   travelFeedMmMin: 6000,
-  drawFeedMmMin: 1200,
+  /** 50mm/s — confirmed safe via speed calibration chart, well under the 500mm/s rated max. */
+  drawFeedMmMin: 3000,
   plotAccel: 500,
   /** Matches klipper-generator penUp() G0 Z… F3000 */
   zPenUpFeedMmMin: 3000,

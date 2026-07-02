@@ -6,8 +6,11 @@ import {
 } from 'react'
 import { interpolatePositionAtTime } from '@/core/plot-timing'
 import { nozzleSegmentToBedPen } from '@/core/plot-preview'
+import { SPEED_PRESETS, type SpeedPresetId } from '@/core/speed-presets'
 import { useColorScheme } from '@/hooks/useColorScheme'
+import { useEditorStore } from '@/hooks/useEditorStore'
 import { usePlotPlayback } from '@/hooks/usePlotPlayback'
+import { setSpeedPreset } from '@/store/editor-store'
 import type { PlotPreviewPlan } from '@/core/plot-preview'
 import type { CanvasTheme } from '@/theme'
 import { PlotTimeline } from './PlotTimeline'
@@ -272,6 +275,7 @@ export function PlotPreviewPanel({ mode, onModeChange }: PlotPreviewPanelProps) 
     travelOpacity,
     showFuturePreview,
   } = usePlotPlayback()
+  const { speedPreset } = useEditorStore()
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [viewport, setViewport] = useState({ w: 0, h: 0 })
@@ -331,6 +335,20 @@ export function PlotPreviewPanel({ mode, onModeChange }: PlotPreviewPanelProps) 
       <header className="plot-preview-header">
         <div className="plot-preview-header-row">
           <h2 className="plot-preview-title">Plot preview</h2>
+          <div className="plot-preview-mode-btns plot-preview-speed-btns">
+            {(Object.keys(SPEED_PRESETS) as SpeedPresetId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={`plot-preview-mode-btn ${speedPreset === id ? 'active' : ''}`}
+                title={`${SPEED_PRESETS[id].label} — ${SPEED_PRESETS[id].speedMmS} mm/s draw speed`}
+                aria-pressed={speedPreset === id}
+                onClick={() => setSpeedPreset(id)}
+              >
+                {SPEED_PRESETS[id].icon}
+              </button>
+            ))}
+          </div>
           <div className="plot-preview-mode-btns">
             <button
               type="button"

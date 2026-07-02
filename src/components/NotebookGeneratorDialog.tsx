@@ -1,12 +1,15 @@
 import { useState } from 'react'
+import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
 import { downloadGcode, compileSceneToGcode } from '@/core/plot-pipeline'
 import { filterSceneByYRange } from '@/core/scene-split'
+import { applySpeedPreset } from '@/core/speed-presets'
 import {
   daysInMonth,
   ESTONIAN_MONTHS,
   NOTEBOOK_HALF_HEIGHT_MM,
   NOTEBOOK_PAGE_HEIGHT_MM,
 } from '@/core/notebook-generator'
+import { useEditorStore } from '@/hooks/useEditorStore'
 import type { CanvasSizeId, PageRotation } from '@/core/canvas-sizes'
 import type { Scene } from '@/core/scene-model'
 
@@ -21,6 +24,7 @@ type Props = {
 const now = new Date()
 
 export function NotebookGeneratorDialog({ scene, canvasSize, pageRotation, onGenerate, onCancel }: Props) {
+  const { speedPreset } = useEditorStore()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const hasContent = scene.objects.length > 0
@@ -45,7 +49,8 @@ export function NotebookGeneratorDialog({ scene, canvasSize, pageRotation, onGen
     const minY = half === 'top' ? 0 : NOTEBOOK_HALF_HEIGHT_MM
     const maxY = half === 'top' ? NOTEBOOK_HALF_HEIGHT_MM : NOTEBOOK_PAGE_HEIGHT_MM
     const filtered = filterSceneByYRange(scene, minY, maxY)
-    const { gcode } = compileSceneToGcode(filtered, canvasSize, pageRotation)
+    const profile = applySpeedPreset(NEPTUNE4_PEN, speedPreset)
+    const { gcode } = compileSceneToGcode(filtered, canvasSize, pageRotation, { profile })
     downloadGcode(gcode, `notebook-${year}-${String(month).padStart(2, '0')}-${half}.gcode`)
   }
 

@@ -159,6 +159,12 @@ body {
   flex-shrink: 0;
 }
 
+.plot-preview-speed-btns {
+  margin-right: 0.35rem;
+  padding-right: 0.35rem;
+  border-right: 2px dashed var(--border-light);
+}
+
 .plot-preview-mode-btn {
   width: 1.35rem;
   height: 1.35rem;
