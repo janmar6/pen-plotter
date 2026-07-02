@@ -26,7 +26,7 @@ import {
 } from '@/store/editor-store'
 import { PlotDurationDisplay, PlotSidebar } from './PlotSidebar'
 import { PatternOffsetPad } from './PatternOffsetPad'
-import { RetroCalendarIcon, RetroImageIcon } from './RetroIcons'
+import { RetroCalendarIcon, RetroImageIcon, RetroTargetIcon } from './RetroIcons'
 import { SliderRow } from './SliderRow'
 
 const DEFAULT_FONT_SIZE_MM = 4
@@ -57,6 +57,7 @@ type ToolbarProps = {
   onEditText?: (id: string, position: { x: number; y: number }, content: string, fontSize: number) => void
   onImportPng?: (file: File) => void
   onOpenNotebookGenerator?: () => void
+  onOpenDotCalibration?: () => void
 }
 
 export function Toolbar({
@@ -64,6 +65,7 @@ export function Toolbar({
   onEditText,
   onImportPng,
   onOpenNotebookGenerator,
+  onOpenDotCalibration,
 }: Readonly<ToolbarProps>) {
   const {
     tool,
@@ -143,6 +145,17 @@ export function Toolbar({
                 <RetroCalendarIcon size={18} />
               </span>
               <span className="tool-label">Notebook</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="Print a dot-size calibration chart"
+              onClick={() => onOpenDotCalibration?.()}
+            >
+              <span className="tool-icon tool-icon-svg">
+                <RetroTargetIcon size={18} />
+              </span>
+              <span className="tool-label">Calibrate</span>
             </button>
           </div>
         </section>

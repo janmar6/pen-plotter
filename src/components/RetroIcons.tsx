@@ -69,6 +69,23 @@ export function RetroCalendarIcon({ className, size = 16 }: IconProps) {
   )
 }
 
+export function RetroTargetIcon({ className, size = 16 }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden
+    >
+      <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="8" cy="8" r="3.8" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="8" cy="8" r="1.1" fill="currentColor" />
+    </svg>
+  )
+}
+
 export function RetroImageIcon({ className, size = 16 }: IconProps) {
   return (
     <svg

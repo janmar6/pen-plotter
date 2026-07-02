@@ -19,7 +19,9 @@ import {
   updateTextContent,
 } from '@/store/editor-store'
 import { ESTONIAN_MONTHS, generateNotebookPage } from '@/core/notebook-generator'
+import { generateDotCalibrationChart, type DotCalibrationOptions } from '@/core/dot-calibration'
 import { DrawingCanvas } from './DrawingCanvas'
+import { DotCalibrationDialog } from './DotCalibrationDialog'
 import {
   loadPanelMode,
   PlotPreviewPanel,
@@ -44,6 +46,7 @@ export function Editor() {
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
   const [notebookDialogOpen, setNotebookDialogOpen] = useState(false)
+  const [dotCalibrationDialogOpen, setDotCalibrationDialogOpen] = useState(false)
   const [notebookClearConfirm, setNotebookClearConfirm] = useState<{ year: number; month: number } | null>(
     null,
   )
@@ -53,7 +56,16 @@ export function Editor() {
   const fileDragDepth = useRef(0)
 
   const dialogsOpen =
-    textDialog !== null || pngDialog !== null || notebookDialogOpen || notebookClearConfirm !== null
+    textDialog !== null ||
+    pngDialog !== null ||
+    notebookDialogOpen ||
+    notebookClearConfirm !== null ||
+    dotCalibrationDialogOpen
+
+  const handleDotCalibrationGenerate = useCallback((options: DotCalibrationOptions) => {
+    addObjects(generateDotCalibrationChart(options))
+    setDotCalibrationDialogOpen(false)
+  }, [])
 
   const runNotebookGenerate = useCallback(
     (year: number, month: number) => {
@@ -239,6 +251,7 @@ export function Editor() {
         onEditText={handleTextEdit}
         onImportPng={openImageImport}
         onOpenNotebookGenerator={() => setNotebookDialogOpen(true)}
+        onOpenDotCalibration={() => setDotCalibrationDialogOpen(true)}
       />
       <div className="editor-workspace">
         {previewMode !== 'maximized' && <WorkspaceMenuBar />}
@@ -289,6 +302,12 @@ export function Editor() {
           pageRotation={pageRotation}
           onGenerate={handleNotebookGenerate}
           onCancel={() => setNotebookDialogOpen(false)}
+        />
+      )}
+      {dotCalibrationDialogOpen && (
+        <DotCalibrationDialog
+          onGenerate={handleDotCalibrationGenerate}
+          onCancel={() => setDotCalibrationDialogOpen(false)}
         />
       )}
       {notebookClearConfirm && (
