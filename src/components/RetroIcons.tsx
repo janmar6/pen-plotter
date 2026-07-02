@@ -46,6 +46,29 @@ export function RetroCanvasIcon({ className, size = 16 }: IconProps) {
   )
 }
 
+export function RetroCalendarIcon({ className, size = 16 }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden
+    >
+      <rect x="1" y="3" width="14" height="12" fill="currentColor" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M1 6.5h14" stroke="var(--surface, #fffef9)" strokeWidth="1.2" />
+      <path d="M4 1.5v3M12 1.5v3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+      <path
+        d="M3.5 9h1.5M7.25 9h1.5M11 9h1.5M3.5 12h1.5M7.25 12h1.5M11 12h1.5"
+        stroke="var(--surface, #fffef9)"
+        strokeWidth="1.3"
+        strokeLinecap="square"
+      />
+    </svg>
+  )
+}
+
 export function RetroImageIcon({ className, size = 16 }: IconProps) {
   return (
     <svg

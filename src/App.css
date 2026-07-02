@@ -1738,6 +1738,10 @@ body {
   gap: 0.5rem;
 }
 
+.notebook-dialog-footer {
+  margin-top: 1rem;
+}
+
 .text-dialog-actions button {
   padding: 0.45rem 1rem;
   border: 2px solid var(--ink);

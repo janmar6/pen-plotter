@@ -541,6 +541,29 @@ export function addObject(object: NewDrawable & { stroke?: Drawable['stroke'] })
   return state.selectedIds[0]
 }
 
+/** Adds multiple objects as a single undo step, selecting all of them. */
+export function addObjects(objects: (NewDrawable & { stroke?: Drawable['stroke'] })[]): string[] {
+  let ids: string[] = []
+  commit(() => {
+    const drawables: Drawable[] = objects.map(
+      (object) =>
+        ({
+          ...object,
+          id: uuid(),
+          stroke: object.stroke ?? DEFAULT_STROKE,
+        }) as Drawable,
+    )
+    ids = drawables.map((d) => d.id)
+    state = {
+      ...state,
+      scene: { objects: [...state.scene.objects, ...drawables] },
+      selectedIds: ids,
+      dimensionEdit: null,
+    }
+  })
+  return ids
+}
+
 export function updateObject(id: string, updates: Partial<Drawable>) {
   commit(() => {
     state = {

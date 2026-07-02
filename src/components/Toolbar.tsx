@@ -26,7 +26,7 @@ import {
 } from '@/store/editor-store'
 import { PlotDurationDisplay, PlotSidebar } from './PlotSidebar'
 import { PatternOffsetPad } from './PatternOffsetPad'
-import { RetroImageIcon } from './RetroIcons'
+import { RetroCalendarIcon, RetroImageIcon } from './RetroIcons'
 import { SliderRow } from './SliderRow'
 
 const DEFAULT_FONT_SIZE_MM = 4
@@ -56,9 +56,15 @@ type ToolbarProps = {
   previewMode?: 'normal' | 'minimized' | 'maximized'
   onEditText?: (id: string, position: { x: number; y: number }, content: string, fontSize: number) => void
   onImportPng?: (file: File) => void
+  onOpenNotebookGenerator?: () => void
 }
 
-export function Toolbar({ previewMode = 'normal', onEditText, onImportPng }: Readonly<ToolbarProps>) {
+export function Toolbar({
+  previewMode = 'normal',
+  onEditText,
+  onImportPng,
+  onOpenNotebookGenerator,
+}: Readonly<ToolbarProps>) {
   const {
     tool,
     fontSize,
@@ -126,6 +132,17 @@ export function Toolbar({ previewMode = 'normal', onEditText, onImportPng }: Rea
                 <RetroImageIcon size={18} />
               </span>
               <span className="tool-label">Import</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="Generate a monthly notebook page"
+              onClick={() => onOpenNotebookGenerator?.()}
+            >
+              <span className="tool-icon tool-icon-svg">
+                <RetroCalendarIcon size={18} />
+              </span>
+              <span className="tool-label">Notebook</span>
             </button>
           </div>
         </section>

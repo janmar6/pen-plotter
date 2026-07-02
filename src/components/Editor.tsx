@@ -10,7 +10,15 @@ import type { LineArt, PixelGrid, Point } from '@/core/scene-model'
 import { textToPaths } from '@/fonts/hershey'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { isTextEntryTarget } from '@/hooks/useKeyboardShortcuts'
-import { addObject, updateObject, updateTextContent } from '@/store/editor-store'
+import {
+  addObject,
+  addObjects,
+  clearScene,
+  setCanvasSize,
+  updateObject,
+  updateTextContent,
+} from '@/store/editor-store'
+import { ESTONIAN_MONTHS, generateNotebookPage } from '@/core/notebook-generator'
 import { DrawingCanvas } from './DrawingCanvas'
 import {
   loadPanelMode,
@@ -19,6 +27,8 @@ import {
 } from './PlotPreviewPanel'
 import { PlotPlaybackProvider } from '@/hooks/usePlotPlayback'
 import { PreviewErrorBoundary } from './PreviewErrorBoundary'
+import { ConfirmDialog } from './ConfirmDialog'
+import { NotebookGeneratorDialog } from './NotebookGeneratorDialog'
 import { PngImportDialog, type PngImportPayload } from './PngImportDialog'
 import { TextDialog, type TextDialogState } from './TextDialog'
 import { Toolbar } from './Toolbar'
@@ -33,11 +43,60 @@ export function Editor() {
   const { fontSize, textFont, lineSpacing, canvasSize, pageRotation, scene, selectedIds } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
+  const [notebookDialogOpen, setNotebookDialogOpen] = useState(false)
+  const [notebookClearConfirm, setNotebookClearConfirm] = useState<{ year: number; month: number } | null>(
+    null,
+  )
+  const notebookResolverRef = useRef<((didGenerate: boolean) => void) | null>(null)
   const [previewMode, setPreviewMode] = useState<PreviewPanelMode>(loadPanelMode)
   const [fileDragActive, setFileDragActive] = useState(false)
   const fileDragDepth = useRef(0)
 
-  const dialogsOpen = textDialog !== null || pngDialog !== null
+  const dialogsOpen =
+    textDialog !== null || pngDialog !== null || notebookDialogOpen || notebookClearConfirm !== null
+
+  const runNotebookGenerate = useCallback(
+    (year: number, month: number) => {
+      if (canvasSize !== 'A5') setCanvasSize('A5')
+      addObjects(generateNotebookPage(year, month))
+    },
+    [canvasSize],
+  )
+
+  const resolveNotebookPending = (didGenerate: boolean) => {
+    notebookResolverRef.current?.(didGenerate)
+    notebookResolverRef.current = null
+    setNotebookClearConfirm(null)
+  }
+
+  const handleNotebookGenerate = useCallback(
+    (year: number, month: number): Promise<boolean> => {
+      if (scene.objects.length > 0) {
+        return new Promise<boolean>((resolve) => {
+          notebookResolverRef.current = resolve
+          setNotebookClearConfirm({ year, month })
+        })
+      }
+      runNotebookGenerate(year, month)
+      return Promise.resolve(true)
+    },
+    [scene, runNotebookGenerate],
+  )
+
+  const handleClearConfirmYes = () => {
+    if (!notebookClearConfirm) return
+    clearScene()
+    runNotebookGenerate(notebookClearConfirm.year, notebookClearConfirm.month)
+    resolveNotebookPending(true)
+  }
+
+  const handleClearConfirmNo = () => {
+    if (!notebookClearConfirm) return
+    runNotebookGenerate(notebookClearConfirm.year, notebookClearConfirm.month)
+    resolveNotebookPending(true)
+  }
+
+  const handleClearConfirmCancel = () => resolveNotebookPending(false)
 
   const openImageImport = useCallback((file: File) => {
     setPngDialog({ mode: 'import', file })
@@ -179,6 +238,7 @@ export function Editor() {
         previewMode={previewMode}
         onEditText={handleTextEdit}
         onImportPng={openImageImport}
+        onOpenNotebookGenerator={() => setNotebookDialogOpen(true)}
       />
       <div className="editor-workspace">
         {previewMode !== 'maximized' && <WorkspaceMenuBar />}
@@ -189,7 +249,7 @@ export function Editor() {
               onTextEdit={handleTextEdit}
               onPixelGridEdit={handlePixelGridEdit}
               onLineArtEdit={handleLineArtEdit}
-              suppressOverlays={textDialog !== null || pngDialog !== null}
+              suppressOverlays={dialogsOpen}
             />
           </main>
         )}
@@ -220,6 +280,26 @@ export function Editor() {
           paperHeightMm={paper.heightMm}
           onImport={handlePngImport}
           onCancel={() => setPngDialog(null)}
+        />
+      )}
+      {notebookDialogOpen && (
+        <NotebookGeneratorDialog
+          scene={scene}
+          canvasSize={canvasSize}
+          pageRotation={pageRotation}
+          onGenerate={handleNotebookGenerate}
+          onCancel={() => setNotebookDialogOpen(false)}
+        />
+      )}
+      {notebookClearConfirm && (
+        <ConfirmDialog
+          title="Clear canvas first?"
+          message={`The canvas already has objects on it. Clear it before generating the ${ESTONIAN_MONTHS[notebookClearConfirm.month - 1]} ${notebookClearConfirm.year} page?`}
+          yesLabel="Yes, clear"
+          noLabel="No, keep existing"
+          onYes={handleClearConfirmYes}
+          onNo={handleClearConfirmNo}
+          onCancel={handleClearConfirmCancel}
         />
       )}
     </div>
