@@ -153,7 +153,7 @@ export function drawableToTaggedPolylines(object: Drawable): TaggedPlotPolyline[
               ? { points, closed: false, objectId: id, role: 'content' as const }
               : null
           })
-          .filter((p): p is TaggedPlotPolyline => p !== null),
+          .filter((p): p is NonNullable<typeof p> => p !== null),
       )
       break
     case 'pixelGrid':

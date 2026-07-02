@@ -18,11 +18,6 @@ function orientPolyline(poly: PlotPolyline, reversed: boolean): PlotPolyline {
   return { ...poly, points: [...poly.points].reverse() }
 }
 
-function polylineEnd(poly: PlotPolyline): Point {
-  const pts = poly.points
-  return pts.at(-1) ?? pts[0]
-}
-
 type TourLeg = { index: number; reversed: boolean }
 
 function bestAttach(

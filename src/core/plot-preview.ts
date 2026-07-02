@@ -130,8 +130,7 @@ function roleLayerLabel(object: Drawable, role: PlotPolylineRole): string {
   if (role === 'outline') return `${base} · outline`
   if (role === 'fill') {
     const pattern = 'fill' in object && object.fill?.pattern
-    const fillName =
-      pattern && pattern !== 'none' ? FILL_LABELS[pattern as FillPatternId] : 'pattern'
+    const fillName = pattern ? FILL_LABELS[pattern as FillPatternId] : 'pattern'
     return `${base} · ${fillName} fill`
   }
   return base

@@ -40,7 +40,6 @@ function penChangeOverheadSec(
   profile: MachineProfile,
 ): number {
   let sec = 0
-  const zHop = Math.abs(profile.zPenUp - profile.zPenDown)
 
   if (move.pen === 'up' && prevPen !== 'up') {
     sec += profile.zDwellUpMs / 1000
