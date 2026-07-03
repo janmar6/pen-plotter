@@ -23,6 +23,9 @@ export const DEFAULT_PATTERN_SIZE_MM = 5
 export const DEFAULT_CIRCLE_SIZE_MM = 2
 export const DEFAULT_DOT_SIZE_MM = 0.25
 
+/** Cap on maze grid cols/rows — bounds worst-case cost for very fine spacing on large shapes. */
+const LABYRINTH_MAX_CELLS = 300
+
 const CIRCLE_BOUNDARY_SEGMENTS = 64
 const CHAIN_EPS = 0.05
 
@@ -235,8 +238,189 @@ function shuffle<T>(items: T[], rand: () => number): T[] {
   return out
 }
 
-/** Perfect maze via recursive backtracker; returns wall segments in mm coords. */
-function generateLabyrinthSegments(
+const LABYRINTH_NEIGHBORS = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+] as const
+
+/**
+ * Recursive backtracker, iterative (explicit stack) so grid size isn't bounded
+ * by JS call-stack depth — needed once fine pattern spacing pushes cols/rows
+ * well past what a recursive version could safely carve.
+ */
+function carveLabyrinth(
+  rows: number,
+  cols: number,
+  rand: () => number,
+  removeWall: (r: number, c: number, nr: number, nc: number) => void,
+) {
+  const visited = Array.from({ length: rows }, () => Array(cols).fill(false))
+  type Frame = { r: number; c: number; dirs: (readonly [number, number])[]; i: number }
+
+  const stack: Frame[] = [{ r: 0, c: 0, dirs: shuffle([...LABYRINTH_NEIGHBORS], rand), i: 0 }]
+  visited[0][0] = true
+
+  while (stack.length > 0) {
+    const top = stack[stack.length - 1]
+    if (top.i >= top.dirs.length) {
+      stack.pop()
+      continue
+    }
+    const [dr, dc] = top.dirs[top.i]
+    top.i++
+    const nr = top.r + dr
+    const nc = top.c + dc
+    if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !visited[nr][nc]) {
+      removeWall(top.r, top.c, nr, nc)
+      visited[nr][nc] = true
+      stack.push({ r: nr, c: nc, dirs: shuffle([...LABYRINTH_NEIGHBORS], rand), i: 0 })
+    }
+  }
+}
+
+type WallEdge = { a: string; b: string; pa: Point; pb: Point }
+
+/**
+ * Decomposes a graph's edges into the minimum number of pen-down trails.
+ *
+ * A plain Hierholzer walk only reconstructs a valid trail when a component has
+ * 0 or 2 odd-degree vertices — maze wall graphs usually have many more, and
+ * walking through those anyway silently "connects" unrelated leaf branches
+ * with straight lines that were never real edges (the diagonal artifacts).
+ *
+ * Standard fix (T-join): within each connected component, pair up the odd
+ * vertices with temporary "virtual" edges so every vertex has even degree —
+ * now a single Hierholzer walk finds a true Eulerian circuit. Cutting that
+ * circuit at each virtual edge splits it back into real-edge-only trails,
+ * exactly oddCount/2 of them per component (the proven minimum).
+ */
+function decomposeIntoTrails(edges: WallEdge[]): Point[][] {
+  type AdjEntry = { edgeId: number; to: string }
+  const adjacency = new Map<string, AdjEntry[]>()
+  const pointOf = new Map<string, Point>()
+  const used: boolean[] = []
+  const isVirtual: boolean[] = []
+  let nextEdgeId = 0
+
+  function addEdge(a: string, b: string, virtual: boolean) {
+    const id = nextEdgeId++
+    used.push(false)
+    isVirtual.push(virtual)
+    if (!adjacency.has(a)) adjacency.set(a, [])
+    if (!adjacency.has(b)) adjacency.set(b, [])
+    adjacency.get(a)!.push({ edgeId: id, to: b })
+    adjacency.get(b)!.push({ edgeId: id, to: a })
+  }
+
+  for (const e of edges) {
+    addEdge(e.a, e.b, false)
+    pointOf.set(e.a, e.pa)
+    pointOf.set(e.b, e.pb)
+  }
+
+  // Connected components over the real graph only (before virtual edges exist).
+  const visited = new Set<string>()
+  const components: string[][] = []
+  for (const start of adjacency.keys()) {
+    if (visited.has(start)) continue
+    const comp: string[] = []
+    const queue = [start]
+    visited.add(start)
+    while (queue.length > 0) {
+      const v = queue.shift()!
+      comp.push(v)
+      for (const { to } of adjacency.get(v) ?? []) {
+        if (!visited.has(to)) {
+          visited.add(to)
+          queue.push(to)
+        }
+      }
+    }
+    components.push(comp)
+  }
+
+  for (const comp of components) {
+    const odd = comp.filter((v) => (adjacency.get(v)?.length ?? 0) % 2 === 1)
+    for (let i = 0; i + 1 < odd.length; i += 2) {
+      addEdge(odd[i], odd[i + 1], true)
+    }
+  }
+
+  /** Full Eulerian circuit of one component (all-even after virtual pairing). */
+  function circuit(start: string): { vertices: string[]; edgeIds: (number | null)[] } {
+    const vertexStack = [start]
+    const edgeStack: number[] = []
+    const poppedVertices: string[] = []
+    const poppedEdges: (number | null)[] = []
+
+    while (vertexStack.length > 0) {
+      const v = vertexStack[vertexStack.length - 1]
+      const next = (adjacency.get(v) ?? []).find(({ edgeId }) => !used[edgeId])
+      if (next) {
+        used[next.edgeId] = true
+        vertexStack.push(next.to)
+        edgeStack.push(next.edgeId)
+      } else {
+        poppedVertices.push(vertexStack.pop()!)
+        poppedEdges.push(edgeStack.length > 0 ? edgeStack.pop()! : null)
+      }
+    }
+
+    poppedVertices.reverse()
+    poppedEdges.reverse()
+    return { vertices: poppedVertices, edgeIds: poppedEdges }
+  }
+
+  const trails: string[][] = []
+
+  for (const comp of components) {
+    const { vertices, edgeIds } = circuit(comp[0])
+
+    // `vertices` is a closed loop — vertices[0] === vertices[m] (m = edge count)
+    // — so rotating must work over the m distinct steps, not the m+1-length
+    // array with its duplicated endpoint, or the splice below would land on
+    // the same vertex twice and stitch in a self-loop.
+    const m = vertices.length - 1
+    const base = vertices.slice(0, m)
+    const stepEdge = edgeIds.slice(1) // stepEdge[i] connects base[i] to base[(i+1) % m]
+
+    if (m === 0) continue
+
+    const k = stepEdge.findIndex((id) => id !== null && isVirtual[id])
+
+    if (k === -1) {
+      // No cuts needed — the whole component is one closed loop.
+      trails.push([...base, base[0]])
+      continue
+    }
+
+    // Re-linearize starting right after the cut at stepEdge[k], so the trail
+    // that would otherwise wrap across the array boundary stays one piece.
+    const linearVerts = Array.from({ length: m + 1 }, (_, j) => base[(k + 1 + j) % m])
+    const linearEdges = Array.from({ length: m + 1 }, (_, j) =>
+      j === 0 ? null : stepEdge[(k + j) % m],
+    )
+
+    let current: string[] = [linearVerts[0]]
+    for (let j = 1; j <= m; j++) {
+      const id = linearEdges[j]
+      if (id !== null && isVirtual[id]) {
+        if (current.length >= 2) trails.push(current)
+        current = [linearVerts[j]]
+      } else {
+        current.push(linearVerts[j])
+      }
+    }
+    if (current.length >= 2) trails.push(current)
+  }
+
+  return trails.map((path) => path.map((v) => pointOf.get(v)!))
+}
+
+/** Perfect maze via recursive backtracker; returns merged wall trails in mm coords. */
+function generateLabyrinthTrails(
   x0: number,
   y0: number,
   cols: number,
@@ -247,14 +431,6 @@ function generateLabyrinthSegments(
   const rand = seededRandom(seed)
   const hWall = Array.from({ length: rows + 1 }, () => Array(cols).fill(true))
   const vWall = Array.from({ length: rows }, () => Array(cols + 1).fill(true))
-  const visited = Array.from({ length: rows }, () => Array(cols).fill(false))
-
-  const neighbors = [
-    [-1, 0],
-    [1, 0],
-    [0, -1],
-    [0, 1],
-  ] as const
 
   function removeWall(r: number, c: number, nr: number, nc: number) {
     if (nr === r - 1) hWall[r][c] = false
@@ -263,42 +439,34 @@ function generateLabyrinthSegments(
     if (nc === c + 1) vWall[r][nc] = false
   }
 
-  function carve(r: number, c: number) {
-    visited[r][c] = true
-    for (const [dr, dc] of shuffle([...neighbors], rand)) {
-      const nr = r + dr
-      const nc = c + dc
-      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !visited[nr][nc]) {
-        removeWall(r, c, nr, nc)
-        carve(nr, nc)
-      }
-    }
-  }
+  carveLabyrinth(rows, cols, rand, removeWall)
 
-  carve(0, 0)
-
-  const segments: Point[][] = []
+  const vertexKey = (r: number, c: number) => `${r},${c}`
+  const edges: WallEdge[] = []
   for (let r = 0; r <= rows; r++) {
     for (let c = 0; c < cols; c++) {
-      if (!hWall[r][c]) continue
-      if (r === 0 || r === rows) continue
-      segments.push([
-        { x: x0 + c * pitch, y: y0 + r * pitch },
-        { x: x0 + (c + 1) * pitch, y: y0 + r * pitch },
-      ])
+      if (!hWall[r][c] || r === 0 || r === rows) continue
+      edges.push({
+        a: vertexKey(r, c),
+        b: vertexKey(r, c + 1),
+        pa: { x: x0 + c * pitch, y: y0 + r * pitch },
+        pb: { x: x0 + (c + 1) * pitch, y: y0 + r * pitch },
+      })
     }
   }
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c <= cols; c++) {
-      if (!vWall[r][c]) continue
-      if (c === 0 || c === cols) continue
-      segments.push([
-        { x: x0 + c * pitch, y: y0 + r * pitch },
-        { x: x0 + c * pitch, y: y0 + (r + 1) * pitch },
-      ])
+      if (!vWall[r][c] || c === 0 || c === cols) continue
+      edges.push({
+        a: vertexKey(r, c),
+        b: vertexKey(r + 1, c),
+        pa: { x: x0 + c * pitch, y: y0 + r * pitch },
+        pb: { x: x0 + c * pitch, y: y0 + (r + 1) * pitch },
+      })
     }
   }
-  return segments
+
+  return decomposeIntoTrails(edges)
 }
 
 export function generateFillPattern(boundary: Point[], fill: FillStyle): FillPath[] {
@@ -377,16 +545,17 @@ export function generateFillPattern(boundary: Point[], fill: FillStyle): FillPat
       break
     }
     case 'labyrinth': {
-      const cols = Math.min(80, Math.max(2, Math.ceil((maxX - minX) / pitch)))
-      const rows = Math.min(80, Math.max(2, Math.ceil((maxY - minY) / pitch)))
+      // x0/y0 snap to the pitch grid and can land up to a full pitch before
+      // minX/minY — measuring cols/rows from minX/minY (instead of x0/y0)
+      // under-counts by that offset and leaves a gap at the far edge. Pad by
+      // an extra pitch too, same as the other patterns, then let clipping
+      // trim the overshoot down to the real boundary.
+      const cols = Math.min(LABYRINTH_MAX_CELLS, Math.max(2, Math.ceil((maxX + pitch - x0) / pitch)))
+      const rows = Math.min(LABYRINTH_MAX_CELLS, Math.max(2, Math.ceil((maxY + pitch - y0) / pitch)))
       const seed = fill.labyrinthSeed ?? 1
-      const segments = generateLabyrinthSegments(x0, y0, cols, rows, pitch, seed)
-      for (const seg of segments) {
-        for (const clipped of clipSegmentToPolygon(seg[0], seg[1], boundary)) {
-          if (Math.hypot(clipped[1].x - clipped[0].x, clipped[1].y - clipped[0].y) >= 0.05) {
-            paths.push({ points: clipped })
-          }
-        }
+      const trails = generateLabyrinthTrails(x0, y0, cols, rows, pitch, seed)
+      for (const trail of trails) {
+        pushClippedPolyline(paths, trail, boundary)
       }
       break
     }
