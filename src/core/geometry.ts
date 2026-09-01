@@ -77,8 +77,40 @@ export function textFromNodeLocalTransform(
 
   return {
     position: { x: minX, y: minY },
-    fontSize: baseFontSize * scale,
+    fontSize: Math.round(baseFontSize * scale * 10) / 10,
     paths: newPaths.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
+  }
+}
+
+/** Re-centers freshly laid-out (unrotated) text paths and re-applies a previously baked-in rotation. */
+export function applyBakedTextRotation(
+  paths: Point[][],
+  rotationDeg: number,
+): { position: Point; paths: Point[][] } {
+  if (!rotationDeg) {
+    const allPts = paths.flat()
+    const minX = Math.min(...allPts.map((p) => p.x))
+    const minY = Math.min(...allPts.map((p) => p.y))
+    return {
+      position: { x: minX, y: minY },
+      paths: paths.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
+    }
+  }
+
+  const allPts = paths.flat()
+  const minX = Math.min(...allPts.map((p) => p.x))
+  const maxX = Math.max(...allPts.map((p) => p.x))
+  const minY = Math.min(...allPts.map((p) => p.y))
+  const maxY = Math.max(...allPts.map((p) => p.y))
+  const center = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 }
+
+  const rotated = paths.map((path) => transformPoints(path, center, rotationDeg, 1, 1))
+  const allPts2 = rotated.flat()
+  const minX2 = Math.min(...allPts2.map((p) => p.x))
+  const minY2 = Math.min(...allPts2.map((p) => p.y))
+  return {
+    position: { x: minX2, y: minY2 },
+    paths: rotated.map((path) => path.map((p) => ({ x: p.x - minX2, y: p.y - minY2 }))),
   }
 }
 
@@ -154,6 +186,7 @@ export function applyRotationDelta(
       return {
         position: { x: minX, y: minY },
         paths: rotated.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
+        rotation: (((object.rotation ?? 0) + deltaDeg) % 360 + 360) % 360,
       }
     }
     case 'polyline':
@@ -475,6 +508,7 @@ export function transformObject(
       const minY = Math.min(...allPts.map((p) => p.y))
       const maxX = Math.max(...allPts.map((p) => p.x))
       const maxY = Math.max(...allPts.map((p) => p.y))
+      const lineArtUniform = (Math.abs(scaleX) + Math.abs(scaleY)) / 2
       return {
         ...object,
         x: minX,
@@ -484,6 +518,19 @@ export function transformObject(
         paths: newPaths.map((path) =>
           path.map((p) => ({ x: p.x - minX, y: p.y - minY })),
         ),
+        // simplify/minLineLength are absolute-mm tolerances tuned for the object's
+        // size at extraction time — rescale them so re-editing after a resize
+        // doesn't re-run extraction with wildly mismatched tolerances.
+        source: object.source
+          ? {
+              ...object.source,
+              settings: {
+                ...object.source.settings,
+                simplify: object.source.settings.simplify * lineArtUniform,
+                minLineLength: object.source.settings.minLineLength * lineArtUniform,
+              },
+            }
+          : object.source,
       }
     }
   }

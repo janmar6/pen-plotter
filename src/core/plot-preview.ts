@@ -5,6 +5,7 @@ import {
   computePlacementMargins,
   paperToNozzle,
 } from './machine-transform'
+import { orientOpenPolylinesAwayFromEdge } from './edge-safety'
 import { drawableToTaggedPolylines, type PlotPolylineRole } from './normalize-paths'
 import type { PlotCompileOptions } from './plot-pipeline'
 import type { MachineProfile, PlotMove, PlotPlacement, PlotPolyline } from './plot-model'
@@ -197,6 +198,19 @@ export function compileSceneToPreviewPlan(
   const layerDrafts: PlotPreviewLayer[] = []
   const layerMoves = new Map<string, PlotMove[]>()
 
+  const paperCornersNozzle = [
+    { x: 0, y: 0 },
+    { x: paper.widthMm, y: 0 },
+    { x: 0, y: paper.heightMm },
+    { x: paper.widthMm, y: paper.heightMm },
+  ].map((p) => paperToNozzle(p, paper.heightMm, marginX, marginY, profile))
+  const paperBoundsNozzle = {
+    minX: Math.min(...paperCornersNozzle.map((p) => p.x)),
+    minY: Math.min(...paperCornersNozzle.map((p) => p.y)),
+    maxX: Math.max(...paperCornersNozzle.map((p) => p.x)),
+    maxY: Math.max(...paperCornersNozzle.map((p) => p.y)),
+  }
+
   for (const object of scene.objects) {
     const tagged = drawableToTaggedPolylines(object)
     if (tagged.length === 0) continue
@@ -207,11 +221,12 @@ export function compileSceneToPreviewPlan(
     )
 
     for (const role of roles) {
-      const polylines = (roleGroups.get(role) ?? []).map(({ points, closed, dot }) => ({
+      const nozzlePolylines = (roleGroups.get(role) ?? []).map(({ points, closed, dot }) => ({
         points: points.map((p) => paperToNozzle(p, paper.heightMm, marginX, marginY, profile)),
         closed,
         dot,
       }))
+      const polylines = orientOpenPolylinesAwayFromEdge(nozzlePolylines, paperBoundsNozzle)
 
       const layerPlan = planStrokes(polylines, profile, [], {
         optimizeOrder: options.optimizeOrder ?? false,

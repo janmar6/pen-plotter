@@ -1,63 +1,61 @@
-# penplotter-application
+# Pen Plotter
 
-Browser editor for pen plotting. Draw on a paper-sized canvas, import PNGs, export G-code for a Klipper machine.
+A browser-based editor for pen plotting: draw or import artwork on a paper-sized canvas, preview the exact toolpath, and export G-code for a Klipper machine. No backend, no accounts — everything runs client-side.
 
-Built for an Elegoo Neptune 4 with a pen mounted where the nozzle sits. Machine profile and bed placement live in `src/core/gcode/machine-profiles.ts` — adjust offsets and Z heights for your setup.
+Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounted where the nozzle sits). Machine geometry (offsets, bed size, Z heights) is isolated in one file so it's easy to adapt to a different machine.
 
-## What it does
+![Editor overview](docs/screenshots/editor-overview.png)
+<!-- TODO: screenshot of the main canvas with a mix of shapes, text, and an imported line-art drawing selected, sidebar visible -->
 
-- Vector tools: lines, circles, rectangles, polygons, freehand, text (Hershey fonts)
-- Fill patterns inside closed shapes
-- PNG import: line art extraction or halftone-style grids (circles, scribble, hatch)
-- Project save/load (JSON)
-- G-code export via the plot pipeline (`scene → paths → Klipper G-code`)
+## Features
 
-## Podman
+- **Vector drawing tools** — lines, circles, rectangles, polygons, freehand, and text set in Hershey stroke fonts (the single-stroke fonts pen plotters need)
+- **Fill patterns** — hatch, dots, and other pen-plottable fills inside closed shapes
+- **PNG import** — convert a photo into line art (edge extraction) or a halftone-style grid (circles, scribble, hatch), with interactive threshold/contrast controls and a brush to mask areas in or out
+- **Grid snap** — optional snapping on move/resize, toggle with `G`
+- **Page rotation** — rotate the whole paper (and its contents) 90° at a time from the Canvas menu
+- **Plot preview** — see the actual toolpath (draw vs. travel moves) before sending anything to the machine, with an estimated plot time
+- **Path optimization** — stroke ordering minimizes travel distance, and pen-down points are routed away from the paper's edge to avoid catching and creasing the sheet
+- **Speed presets & calibration tools** — built-in draw-speed presets plus generators for dot-size and speed-calibration test charts
+- **Generative notebook pages** — produces a ready-to-plot monthly page layout
+- **Project save/load** — scenes persist as JSON
+- **G-code export** — `scene → paths → Klipper G-code`, tuned for the target machine profile
 
-`podman-compose up --build`
-`podman-compose down`
-`podman-compose --profile prod up --build app`
+## Screenshots
 
-### Development (hot reload)
+<!-- TODO: add these under docs/screenshots/ and update the paths above/below -->
 
-Runs the Vite dev server in a container. Good while editing code.
-
-```bash
-podman-compose up --build
-```
-
-Open http://your-host:5173 (e.g. `http://localhost:5173`).
-
-### Production (built static files)
-
-Runs nginx serving the compiled app. Use this on a server.
-
-```bash
-podman-compose --profile prod up --build -d app
-```
-
-Open http://your-host:8080
-
-The `app` service builds the project (`npm run build`) and serves `dist/` with nginx. No Vite, no host blocking — just static files.
-
-To stop:
-
-```bash
-podman-compose --profile prod down
-```
-
-### Which one to use
-
-- **Editing the app** → dev service (`podman-compose up`)
-- **Leaving it running on a machine** → prod service (`podman-compose --profile prod up -d app`)
-
-If you put nginx or Caddy in front of the prod container, proxy to port 8080 (or map another host port in `compose.yaml`).
+| | |
+|---|---|
+| ![Drawing tools](docs/screenshots/drawing-tools.png) <!-- TODO: sidebar + toolbar close-up, a shape mid-draw --> | ![PNG import](docs/screenshots/png-import.png) <!-- TODO: PNG import dialog, before/after a photo converted to line art --> |
+| ![Plot preview](docs/screenshots/plot-preview.png) <!-- TODO: plot preview panel showing toolpath with draw/travel moves color-coded --> | ![Dark mode](docs/screenshots/dark-mode.png) <!-- TODO: same canvas in dark theme, to show the theming support --> |
 
 ## Stack
 
-React, Konva, TypeScript, Vite. No backend, no accounts, no API keys.
+React, TypeScript, Konva (canvas rendering), Vite. Vitest for unit tests.
 
-## Notes
+## Getting started
 
-- Canvas sizes (A5, A4, etc.) are in `src/core/canvas-sizes.ts`.
-- Keep `.env` out of git (already in `.gitignore`). This project does not need env vars for normal use.
+```bash
+npm install
+npm run dev
+```
+
+Open the printed local URL. Build for production with `npm run build`; run the test suite with `npm test`.
+
+### Running with Podman
+
+```bash
+podman-compose up --build            # dev server with hot reload, http://localhost:5173
+podman-compose --profile prod up --build -d app   # production build served by nginx, http://localhost:8080
+podman-compose down
+```
+
+Use the dev service while editing code, and the prod service when leaving it running on a machine. If you put nginx or Caddy in front of the prod container, proxy to port 8080 (or remap the host port in `compose.yaml`).
+
+## Project structure
+
+- `src/core/` — the plotting engine: geometry, path normalization/optimization, PNG-to-vector conversion, G-code generation. Framework-agnostic and unit-tested.
+- `src/components/` — the editor UI (canvas, toolbars, dialogs), built on Konva/React.
+- `src/store/` — application state (scene, selection, undo/redo).
+- `src/core/gcode/machine-profiles.ts` — machine-specific geometry (pen offset, bed size, feed rates). Adjust this to target a different printer.

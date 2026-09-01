@@ -2,6 +2,7 @@ import { v4 as uuid } from 'uuid'
 import type { CanvasSizeId, PageRotation } from '@/core/canvas-sizes'
 import { DEFAULT_CANVAS_SIZE } from '@/core/canvas-sizes'
 import {
+  applyBakedTextRotation,
   applyRotationDelta,
   DEFAULT_GRID_SIZE_MM,
   getObjectBounds,
@@ -221,8 +222,9 @@ export function setTextFont(font: HersheyFontId) {
       scene: {
         objects: state.scene.objects.map((obj) => {
           if (!ids.includes(obj.id) || obj.type !== 'text') return obj
-          const paths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, obj.fat, font)
-          return { ...obj, fontFamily: font, paths }
+          const rawPaths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, obj.fat, font)
+          const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
+          return { ...obj, fontFamily: font, position, paths }
         }),
       },
     }
@@ -232,8 +234,9 @@ export function setTextFont(font: HersheyFontId) {
 export function updateTextFont(id: string, font: HersheyFontId) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, obj.fat, font)
-  updateObject(id, { fontFamily: font, paths })
+  const rawPaths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, obj.fat, font)
+  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
+  updateObject(id, { fontFamily: font, position, paths })
 }
 
 export function setLineSpacing(spacing: number) {
@@ -249,8 +252,9 @@ export function setFatText(fat: boolean) {
 export function updateTextFat(id: string, fat: boolean) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, fat, obj.fontFamily)
-  updateObject(id, { fat, paths })
+  const rawPaths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, fat, obj.fontFamily)
+  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
+  updateObject(id, { fat, position, paths })
 }
 
 export function setFillPattern(pattern: FillPatternId) {
@@ -486,15 +490,17 @@ function applyFillToSelection() {
 export function updateTextFontSize(id: string, fontSize: number) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(obj.content, fontSize, obj.lineSpacing, obj.fat, obj.fontFamily)
-  updateObject(id, { fontSize, paths })
+  const rawPaths = textToPaths(obj.content, fontSize, obj.lineSpacing, obj.fat, obj.fontFamily)
+  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
+  updateObject(id, { fontSize, position, paths })
 }
 
 export function updateTextLineSpacing(id: string, lineSpacing: number) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(obj.content, obj.fontSize, lineSpacing, obj.fat, obj.fontFamily)
-  updateObject(id, { lineSpacing, paths })
+  const rawPaths = textToPaths(obj.content, obj.fontSize, lineSpacing, obj.fat, obj.fontFamily)
+  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
+  updateObject(id, { lineSpacing, position, paths })
 }
 
 export function setCanvasSize(size: CanvasSizeId) {
@@ -621,8 +627,9 @@ export function updateObject(id: string, updates: Partial<Drawable>) {
 export function updateTextContent(id: string, content: string) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const paths = textToPaths(content, obj.fontSize, obj.lineSpacing, obj.fat, obj.fontFamily)
-  updateObject(id, { content, paths })
+  const rawPaths = textToPaths(content, obj.fontSize, obj.lineSpacing, obj.fat, obj.fontFamily)
+  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
+  updateObject(id, { content, position, paths })
 }
 
 export function beginGesture() {

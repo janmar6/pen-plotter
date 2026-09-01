@@ -1,8 +1,10 @@
 import { useEffect } from 'react'
 import {
   cancelDimensionEdit,
+  getState,
   redo,
   removeSelected,
+  setGridSnapEnabled,
   setTool,
   undo,
 } from '@/store/editor-store'
@@ -63,6 +65,12 @@ export function handleKeyboardShortcut(e: KeyboardEvent, options: ShortcutOption
     if (typing || isDimensionInputTarget(e.target)) return
     e.preventDefault()
     removeSelected()
+  }
+
+  if (key === 'g' && !mod && !e.altKey) {
+    if (typing) return
+    e.preventDefault()
+    setGridSnapEnabled(!getState().gridSnapEnabled)
   }
 }
 

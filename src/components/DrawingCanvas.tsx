@@ -510,12 +510,20 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
       const node = shapeRefs.current.get(id)
       const start = dragNodeStart.current.get(id)
       if (!node || !start) return
-      const dx = node.x() - start.x
-      const dy = node.y() - start.y
+      let nx = node.x()
+      let ny = node.y()
+      if (gridSnapEnabled) {
+        const snapped = snapToGrid({ x: nx, y: ny }, gridSizeMm)
+        nx = snapped.x
+        ny = snapped.y
+        node.position({ x: nx, y: ny })
+      }
+      const dx = nx - start.x
+      const dy = ny - start.y
       applyTranslateFromSnapshot(dragSnapshot.current, dx, dy)
       syncNodePositions()
     },
-    [syncNodePositions],
+    [syncNodePositions, gridSnapEnabled, gridSizeMm],
   )
 
   const handleDragEnd = useCallback(() => {
@@ -573,7 +581,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
       const scaleY = node.scaleY() / snap.scaleY
       const rotDelta = node.rotation() - snap.rotation
       const isResizing = Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001
-      const next = rectangleFromNodeTransform(
+      let next = rectangleFromNodeTransform(
         snap.rectBase,
         node.x(),
         node.y(),
@@ -583,6 +591,17 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         { snapAspect: ctrlHeld && isResizing, snapRotation: ctrlHeld },
       )
       if (next) {
+        if (gridSnapEnabled && next.rotation % 90 === 0) {
+          const pos = snapToGrid({ x: next.x, y: next.y }, gridSizeMm)
+          const size = snapToGrid({ x: next.width, y: next.height }, gridSizeMm)
+          next = {
+            ...next,
+            x: pos.x,
+            y: pos.y,
+            width: Math.max(gridSizeMm, size.x),
+            height: Math.max(gridSizeMm, size.y),
+          }
+        }
         if (ctrlHeld) {
           node.rotation(snap.rotation + (next.rotation - snap.rectBase.rotation))
         }
@@ -594,7 +613,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
     if (ctrlHeld && selectedObject.type === 'text') {
       node.rotation(snapRotation(node.rotation()))
     }
-  }, [ctrlHeld, selectedIds, selectedObject])
+  }, [ctrlHeld, selectedIds, selectedObject, gridSnapEnabled, gridSizeMm])
 
   const handleTransformEnd = useCallback(() => {
     const node = shapeRefs.current.get(selectedIds[0])
@@ -609,17 +628,19 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
       if (ctrlHeld && Math.abs(rotation) > 0.01) {
         node.rotation(snap.rotation + snapRotation(rotation))
       }
+      const rotationDelta = node.rotation() - snap.rotation
       const baked = textFromNodeLocalTransform(
         selectedObject.paths,
         selectedObject.fontSize,
         node.getTransform(),
       )
+      const newRotation = (((selectedObject.rotation ?? 0) + rotationDelta) % 360 + 360) % 360
       node.rotation(0)
       node.scaleX(1)
       node.scaleY(1)
       node.offsetX(0)
       node.offsetY(0)
-      updateObjectLive(selectedObject.id, baked)
+      updateObjectLive(selectedObject.id, { ...baked, rotation: newRotation })
       node.position({ x: baked.position.x, y: baked.position.y })
     } else {
       node.rotation(0)
@@ -630,7 +651,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
 
       if (selectedObject.type === 'rectangle' && snap.rectBase) {
         const isResizing = Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001
-        const next = rectangleFromNodeTransform(
+        let next = rectangleFromNodeTransform(
           snap.rectBase,
           node.x(),
           node.y(),
@@ -640,6 +661,17 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
           { snapAspect: ctrlHeld && isResizing, snapRotation: ctrlHeld },
         )
         if (next) {
+          if (gridSnapEnabled && next.rotation % 90 === 0) {
+            const pos = snapToGrid({ x: next.x, y: next.y }, gridSizeMm)
+            const size = snapToGrid({ x: next.width, y: next.height }, gridSizeMm)
+            next = {
+              ...next,
+              x: pos.x,
+              y: pos.y,
+              width: Math.max(gridSizeMm, size.x),
+              height: Math.max(gridSizeMm, size.y),
+            }
+          }
           updateObjectLive(selectedObject.id, next)
         }
         node.position({ x: node.x(), y: node.y() })
@@ -664,7 +696,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
     setTransformPreview(null)
     syncNodePositions()
     endGesture()
-  }, [selectedIds, selectedObject, ctrlHeld, syncNodePositions])
+  }, [selectedIds, selectedObject, ctrlHeld, syncNodePositions, gridSnapEnabled, gridSizeMm])
 
   const registerRef = useCallback((id: string, node: Konva.Group | null) => {
     if (node) shapeRefs.current.set(id, node)

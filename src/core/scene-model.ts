@@ -65,6 +65,8 @@ export type TextObject = DrawableBase & {
   /** Extra parallel stroke for emphasis (on top of duplex/bold fonts). */
   fat: boolean
   paths: Point[][]
+  /** Cumulative rotation (deg) baked into `paths` — tracked so re-laying-out text (font/size/content changes) can re-apply it instead of resetting to 0. */
+  rotation?: number
 }
 
 export type PixelStyleId = 'circle' | 'scribble' | 'hatch' | 'dot' | 'square' | 'square-fill'

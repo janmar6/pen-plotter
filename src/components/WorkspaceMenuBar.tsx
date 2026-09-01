@@ -11,6 +11,7 @@ import type { ColorSchemePreference } from '@/color-scheme'
 import {
   clearScene,
   redo,
+  rotatePage,
   setCanvasSize,
   setGridSizeMm,
   setGridSnapEnabled,
@@ -200,9 +201,14 @@ export function WorkspaceMenuBar() {
                   />
                 ))}
               </MenuSubmenu>
+              <MenuSubmenu label="Rotate paper">
+                <MenuItem label="Rotate 90° clockwise" onClick={() => rotatePage(90)} />
+                <MenuItem label="Rotate 90° counter-clockwise" onClick={() => rotatePage(-90)} />
+              </MenuSubmenu>
               <MenuSubmenu label="Grid" wide>
                 <MenuItem
                   label="Grid lock"
+                  suffix="G"
                   checked={gridSnapEnabled}
                   onClick={() => setGridSnapEnabled(!gridSnapEnabled)}
                 />
