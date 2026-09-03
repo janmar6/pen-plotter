@@ -5,7 +5,6 @@ A browser-based editor for pen plotting: draw or import artwork on a paper-sized
 Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounted where the nozzle sits). Machine geometry (offsets, bed size, Z heights) is isolated in one file so it's easy to adapt to a different machine.
 
 ![Editor overview](docs/screenshots/editor-overview.png)
-<!-- TODO: screenshot of the main canvas with a mix of shapes, text, and an imported line-art drawing selected, sidebar visible -->
 
 ## Features
 
@@ -23,12 +22,11 @@ Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounte
 
 ## Screenshots
 
-<!-- TODO: add these under docs/screenshots/ and update the paths above/below -->
 
-| | |
-|---|---|
-| ![Drawing tools](docs/screenshots/drawing-tools.png) <!-- TODO: sidebar + toolbar close-up, a shape mid-draw --> | ![PNG import](docs/screenshots/png-import.png) <!-- TODO: PNG import dialog, before/after a photo converted to line art --> |
-| ![Plot preview](docs/screenshots/plot-preview.png) <!-- TODO: plot preview panel showing toolpath with draw/travel moves color-coded --> | ![Dark mode](docs/screenshots/dark-mode.png) <!-- TODO: same canvas in dark theme, to show the theming support --> |
+|                                                |                                                        |
+|------------------------------------------------|--------------------------------------------------------|
+| ![PNG import](docs/screenshots/png-import.png) | ![Plot preview](docs/screenshots/plot-preview.png)     | 
+| ![Dark mode](docs/screenshots/dark-mode.png)   | ![Printed result](docs/screenshots/printed_result.jpg) |
 
 ## Stack
 
