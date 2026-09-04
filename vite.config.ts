@@ -2,7 +2,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/pen-plotter/' : '/',
   plugins: [react()],
   resolve: {
     alias: {
@@ -23,4 +24,4 @@ export default defineConfig({
     port: 4173,
     allowedHosts: true,
   },
-})
+}))

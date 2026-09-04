@@ -51,6 +51,10 @@ podman-compose down
 
 Use the dev service while editing code, and the prod service when leaving it running on a machine. If you put nginx or Caddy in front of the prod container, proxy to port 8080 (or remap the host port in `compose.yaml`).
 
+## Deployment
+
+Pushes to `main` build and deploy automatically to GitHub Pages via [.github/workflows/deploy.yml](.github/workflows/deploy.yml). Live at https://janmar6.github.io/pen-plotter/.
+
 ## Project structure
 
 - `src/core/` — the plotting engine: geometry, path normalization/optimization, PNG-to-vector conversion, G-code generation. Framework-agnostic and unit-tested.
