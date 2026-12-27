@@ -63,6 +63,7 @@ type ToolbarProps = {
   onExportGcode: () => void
   onEditText?: (id: string, position: { x: number; y: number }, content: string, fontSize: number) => void
   onImportPng?: (file: File) => void
+  onOpenPatterns?: () => void
   onOpenNotebookGenerator?: () => void
   onOpenDotCalibration?: () => void
   onOpenSpeedCalibration?: () => void
@@ -73,6 +74,7 @@ export function Toolbar({
   onExportGcode,
   onEditText,
   onImportPng,
+  onOpenPatterns,
   onOpenNotebookGenerator,
   onOpenDotCalibration,
   onOpenSpeedCalibration,
@@ -146,6 +148,15 @@ export function Toolbar({
                 <RetroImageIcon size={18} />
               </span>
               <span className="tool-label">Import</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="Generate mountains, ribbons or a flow field"
+              onClick={() => onOpenPatterns?.()}
+            >
+              <span className="tool-icon">≋</span>
+              <span className="tool-label">Pattern</span>
             </button>
             <button
               type="button"

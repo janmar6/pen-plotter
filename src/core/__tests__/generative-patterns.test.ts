@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest'
+import { defaultPattern, generatePattern, PATTERN_KINDS } from '../generative-patterns'
+
+describe('generative patterns', () => {
+  for (const kind of PATTERN_KINDS) {
+    it(`${kind} stays inside its area, at any seed`, () => {
+      for (let seed = 0; seed < 8; seed++) {
+        const paths = generatePattern(defaultPattern(kind, seed), 120, 180)
+        expect(paths.length).toBeGreaterThan(20)
+        for (const p of paths.flat()) {
+          expect(p.x >= -1e-6 && p.x <= 120 + 1e-6 && p.y >= -1e-6 && p.y <= 180 + 1e-6).toBe(true)
+        }
+      }
+    })
+
+    it(`${kind} repeats exactly for one seed and differs for another`, () => {
+      const first = generatePattern(defaultPattern(kind, 5), 100, 100)
+      expect(generatePattern(defaultPattern(kind, 5), 100, 100)).toEqual(first)
+      expect(generatePattern(defaultPattern(kind, 6), 100, 100)).not.toEqual(first)
+    })
+  }
+
+  it('hides mountain lines behind the ones in front', () => {
+    const settings = defaultPattern('terrain', 3)
+    settings.values.water = 0
+    // Front to back: at any column, each later line must be higher on the page.
+    const lowest = new Map<number, number>()
+    for (const path of generatePattern(settings, 100, 150)) {
+      for (const p of path) {
+        const column = p.x / (100 / 250)
+        if (Math.abs(column - Math.round(column)) > 1e-6) continue
+        const seen = lowest.get(Math.round(column)) ?? Infinity
+        expect(p.y).toBeLessThanOrEqual(seen)
+        lowest.set(Math.round(column), p.y)
+      }
+    }
+  })
+})

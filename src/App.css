@@ -1688,6 +1688,29 @@ body {
   font: inherit;
 }
 
+.pattern-dialog {
+  width: min(1100px, 96vw);
+  max-height: 96vh;
+  overflow-y: auto;
+}
+
+.pattern-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 1.25rem;
+  margin: 0.75rem 0;
+  align-items: start;
+}
+
+.pattern-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 74vh;
+  margin: 0 auto;
+  border: 2px solid var(--ink);
+  box-shadow: var(--shadow);
+}
+
 /* ── PNG import ── */
 
 .png-import-dialog {

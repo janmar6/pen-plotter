@@ -1,3 +1,4 @@
+import type { PatternSettings } from './generative-patterns'
 import type { FillStyle } from './fill-patterns'
 import type { HersheyFontId } from '@/fonts/hershey'
 import type { CanvasOrientation, CanvasSizeId, PageRotation } from './canvas-sizes'
@@ -149,6 +150,8 @@ export type LineArt = DrawableBase & {
   /** Paths in mm relative to (x, y). */
   paths: Point[][]
   source?: LineArtSource
+  /** Set when the artwork was generated rather than traced from an image. */
+  pattern?: PatternSettings
 }
 
 /** Stored so imported pixel art can be re-edited from the original image. */

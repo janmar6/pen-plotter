@@ -1,3 +1,4 @@
+import { PATTERNS } from './generative-patterns'
 import type { Drawable, Scene } from './scene-model'
 
 const MAX_LENGTH = 50
@@ -19,6 +20,8 @@ export function cleanFileName(name: string): string {
 function describe(object: Drawable): string {
   switch (object.type) {
     case 'lineArt':
+      if (object.pattern) return PATTERNS[object.pattern.kind]?.label.toLowerCase() ?? 'pattern'
+      return object.source?.name ?? 'image'
     case 'pixelGrid':
       return object.source?.name ?? 'image'
     case 'text':

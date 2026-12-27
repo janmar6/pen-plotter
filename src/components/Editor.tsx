@@ -22,6 +22,7 @@ import {
 import { ESTONIAN_MONTHS, generateNotebookPage } from '@/core/notebook-generator'
 import { generateDotCalibrationChart, type DotCalibrationOptions } from '@/core/dot-calibration'
 import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
+import { PATTERNS } from '@/core/generative-patterns'
 import { suggestFileName } from '@/core/file-name'
 import { downloadProject } from '@/core/persistence'
 import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
@@ -34,6 +35,7 @@ import { PreviewErrorBoundary } from './PreviewErrorBoundary'
 import { ConfirmDialog } from './ConfirmDialog'
 import { NotebookGeneratorDialog } from './NotebookGeneratorDialog'
 import { PngImportDialog, type PngImportPayload } from './PngImportDialog'
+import { PatternDialog } from './PatternDialog'
 import { SaveFileDialog } from './SaveFileDialog'
 import { TextDialog, type TextDialogState } from './TextDialog'
 import { Toolbar } from './Toolbar'
@@ -48,6 +50,7 @@ export function Editor() {
   const { fontSize, textFont, lineSpacing, canvasSize, pageRotation, scene, selectedIds, fileName } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
   const [saveDialog, setSaveDialog] = useState<'project' | 'gcode' | null>(null)
+  const [patternDialog, setPatternDialog] = useState<{ editObject?: LineArt } | null>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
   const [notebookDialogOpen, setNotebookDialogOpen] = useState(false)
   const [dotCalibrationDialogOpen, setDotCalibrationDialogOpen] = useState(false)
@@ -64,6 +67,7 @@ export function Editor() {
   const dialogsOpen =
     textDialog !== null ||
     saveDialog !== null ||
+    patternDialog !== null ||
     pngDialog !== null ||
     notebookDialogOpen ||
     notebookClearConfirm !== null ||
@@ -228,14 +232,23 @@ export function Editor() {
     }
   }, [])
 
+  const handlePatternGenerate = useCallback(
+    (art: Omit<LineArt, 'id' | 'stroke'>, editId?: string) => {
+      if (editId) updateObject(editId, art)
+      else addObject(art)
+      setPatternDialog(null)
+    },
+    [],
+  )
+
   const handlePixelGridEdit = useCallback((grid: PixelGrid) => {
     if (!grid.source) return
     setPngDialog({ mode: 'edit', object: grid })
   }, [])
 
   const handleLineArtEdit = useCallback((art: LineArt) => {
-    if (!art.source) return
-    setPngDialog({ mode: 'edit', object: art })
+    if (art.pattern && art.pattern.kind in PATTERNS) setPatternDialog({ editObject: art })
+    else if (art.source) setPngDialog({ mode: 'edit', object: art })
   }, [])
 
   const paper = getPaperDimensions(canvasSize, pageRotation)
@@ -281,6 +294,7 @@ export function Editor() {
         onExportGcode={() => setSaveDialog('gcode')}
         onEditText={handleTextEdit}
         onImportPng={openImageImport}
+        onOpenPatterns={() => setPatternDialog({})}
         onOpenNotebookGenerator={() => setNotebookDialogOpen(true)}
         onOpenDotCalibration={() => setDotCalibrationDialogOpen(true)}
         onOpenSpeedCalibration={() => setSpeedCalibrationDialogOpen(true)}
@@ -316,6 +330,13 @@ export function Editor() {
         onConfirmEdit={handleTextConfirmEdit}
         onCancel={() => setTextDialog(null)}
       />
+      {patternDialog && (
+        <PatternDialog
+          editObject={patternDialog.editObject}
+          onGenerate={handlePatternGenerate}
+          onCancel={() => setPatternDialog(null)}
+        />
+      )}
       {saveDialog && (
         <SaveFileDialog
           title={saveDialog === 'project' ? 'Save project' : 'Export G-code'}

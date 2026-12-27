@@ -306,7 +306,7 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
         <Group
           {...groupProps}
           onDblClick={
-            interactive && object.source && onLineArtEdit
+            interactive && (object.source || object.pattern) && onLineArtEdit
               ? (e: Konva.KonvaEventObject<MouseEvent>) => {
                   e.cancelBubble = true
                   onLineArtEdit(object)

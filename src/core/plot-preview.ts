@@ -11,6 +11,7 @@ import type { PlotCompileOptions } from './plot-pipeline'
 import type { MachineProfile, PlotMove, PlotPlacement, PlotPolyline } from './plot-model'
 import { planStrokes } from './stroke-planner'
 import type { Drawable, Scene } from './scene-model'
+import { PATTERNS } from './generative-patterns'
 import type { FillPatternId } from './fill-patterns'
 import { computeMoveTimings, type MoveTiming } from './plot-timing'
 
@@ -120,9 +121,11 @@ function baseObjectLabel(object: Drawable): string {
       return snippet ? `Text · ${snippet}${object.content.length > 22 ? '…' : ''}` : 'Text'
     }
     case 'pixelGrid':
-      return 'Imported PNG'
+      return 'Imported image'
     case 'lineArt':
-      return 'Imported PNG · line art'
+      return object.pattern
+        ? `Pattern · ${PATTERNS[object.pattern.kind]?.label ?? 'custom'}`
+        : 'Imported image · line art'
   }
 }
 

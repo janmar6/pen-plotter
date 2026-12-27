@@ -47,11 +47,13 @@ G-code export currently emits only G0/G1.
 
 ## Generative patterns
 
-- [ ] Terrain lines: stacked horizontal lines displaced by a height map, hiding lines behind peaks, with flat "water" areas. (Reference 1: mountains on black paper.)
+- [x] Mountains: stacked lines over a landscape, hidden behind nearer peaks, with flat water.
 - [ ] Optional colour by height, split into one plot pass per pen.
-- [ ] Flowing ribbons: many lines blended between smooth curves so they bunch, twist and cross. (Reference 2: orange waves.)
-- [ ] More classics: flow fields, moiré, spirograph, contour lines.
-- [ ] Decide whether these are shape fills, a full-page generator, or both.
+- [x] Ribbons: sheets of lines that bunch, twist and cross.
+- [x] Flow field.
+- [ ] More classics: moiré, spirograph, contour lines.
+- [x] Full-page generator (Pattern tool); double-click to edit.
+- [ ] Use the patterns as shape fills too.
 
 ## Earlier ideas
 
