@@ -11,6 +11,27 @@ export type LineArtMaskData = {
 
 export type LineArtMaskTool = 'suppress' | 'boost' | 'erase'
 
+/** Masks are soft brush strokes, so they don't need the photo's resolution. */
+const MASK_MAX_PX = 512
+
+export function lineArtMaskSize(imageW: number, imageH: number): { width: number; height: number } {
+  const scale = Math.min(1, MASK_MAX_PX / Math.max(imageW, imageH))
+  return {
+    width: Math.max(1, Math.round(imageW * scale)),
+    height: Math.max(1, Math.round(imageH * scale)),
+  }
+}
+
+export function clearLineArtMaskChannel(
+  mask: LineArtMaskData,
+  channel: 'suppress' | 'boost' | 'both',
+): LineArtMaskData {
+  const next = cloneLineArtMask(mask)
+  if (channel !== 'boost') next.suppress.fill(0)
+  if (channel !== 'suppress') next.boost.fill(0)
+  return next
+}
+
 export function cloneLineArtMask(mask: LineArtMaskData): LineArtMaskData {
   return {
     width: mask.width,
@@ -30,6 +51,10 @@ export function createEmptyLineArtMask(width: number, height: number): LineArtMa
   }
 }
 
+export function maskChannelIsEmpty(values: Float32Array): boolean {
+  return !values.some((v) => v > 0.001)
+}
+
 export function lineArtMaskIsEmpty(mask: LineArtMaskData): boolean {
   for (let i = 0; i < mask.suppress.length; i++) {
     if (mask.suppress[i] > 0.001 || mask.boost[i] > 0.001) return false
@@ -37,46 +62,40 @@ export function lineArtMaskIsEmpty(mask: LineArtMaskData): boolean {
   return true
 }
 
-/** Convert brush radius in mm to image pixels for the import layout. */
-export function maskBrushMmToPx(brushMm: number, imageW: number, layoutWidthMm: number): number {
-  if (layoutWidthMm <= 0) return brushMm
-  return Math.max(1, brushMm * (imageW / layoutWidthMm))
-}
+/** Outer part of the brush that fades out; the rest paints at full strength. */
+const BRUSH_SOFT_EDGE = 0.3
 
+/** Paints a stroke segment. Suppress and boost replace each other where they overlap. */
 export function paintLineArtMask(
   mask: LineArtMaskData,
-  centerX: number,
-  centerY: number,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
   radiusPx: number,
   tool: LineArtMaskTool,
-  strength = 1,
 ): void {
   const { width, height, suppress, boost } = mask
   const r = Math.max(1, radiusPx)
-  const r2 = r * r
-  const x0 = Math.max(0, Math.floor(centerX - r))
-  const x1 = Math.min(width - 1, Math.ceil(centerX + r))
-  const y0 = Math.max(0, Math.floor(centerY - r))
-  const y1 = Math.min(height - 1, Math.ceil(centerY + r))
-  const invR = 1 / r
+  const x0 = Math.max(0, Math.floor(Math.min(from.x, to.x) - r))
+  const x1 = Math.min(width - 1, Math.ceil(Math.max(from.x, to.x) + r))
+  const y0 = Math.max(0, Math.floor(Math.min(from.y, to.y) - r))
+  const y1 = Math.min(height - 1, Math.ceil(Math.max(from.y, to.y) + r))
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const len2 = dx * dx + dy * dy
 
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
-      const dx = x - centerX
-      const dy = y - centerY
-      const d2 = dx * dx + dy * dy
-      if (d2 > r2) continue
-      const falloff = 1 - Math.sqrt(d2) * invR
-      const amount = strength * falloff * falloff
+      const t =
+        len2 > 0
+          ? Math.max(0, Math.min(1, ((x - from.x) * dx + (y - from.y) * dy) / len2))
+          : 0
+      const d = Math.hypot(x - from.x - dx * t, y - from.y - dy * t)
+      if (d >= r) continue
+      const amount = Math.min(1, (1 - d / r) / BRUSH_SOFT_EDGE)
       const i = y * width + x
-      if (tool === 'suppress') {
-        suppress[i] = Math.min(1, suppress[i] + amount)
-      } else if (tool === 'boost') {
-        boost[i] = Math.min(1, boost[i] + amount)
-      } else {
-        suppress[i] = Math.max(0, suppress[i] - amount)
-        boost[i] = Math.max(0, boost[i] - amount)
-      }
+      suppress[i] =
+        tool === 'suppress' ? Math.max(suppress[i], amount) : Math.min(suppress[i], 1 - amount)
+      boost[i] = tool === 'boost' ? Math.max(boost[i], amount) : Math.min(boost[i], 1 - amount)
     }
   }
 }
@@ -125,16 +144,16 @@ export async function loadLineArtMaskAsync(source: LineArtMask): Promise<LineArt
     const img = new Image()
     img.onload = () => {
       const canvas = document.createElement('canvas')
-      canvas.width = source.width
-      canvas.height = source.height
+      const { width, height } = lineArtMaskSize(source.width, source.height)
+      canvas.width = width
+      canvas.height = height
       const ctx = canvas.getContext('2d')
       if (!ctx) {
         reject(new Error('Could not create canvas context'))
         return
       }
-      ctx.drawImage(img, 0, 0)
-      const imageData = ctx.getImageData(0, 0, source.width, source.height)
-      resolve(decodeLineArtMaskFromImageData(imageData, source.width, source.height))
+      ctx.drawImage(img, 0, 0, width, height)
+      resolve(decodeLineArtMaskFromImageData(ctx.getImageData(0, 0, width, height), width, height))
     }
     img.onerror = () => reject(new Error('Could not load mask image'))
     img.src = source.dataUrl
@@ -187,64 +206,25 @@ export function sampleLineArtMask(
   return { suppress: outSuppress, boost: outBoost }
 }
 
+/** Draws the mask at its own resolution; CSS stretches the canvas over the preview. */
 export function renderLineArtMaskOverlay(
   ctx: CanvasRenderingContext2D,
   mask: LineArtMaskData,
-  widthPx: number,
+  show: { suppress: boolean; boost: boolean },
 ): void {
-  const heightPx = Math.round(widthPx * (mask.height / mask.width))
-
-  if (ctx.canvas.width !== widthPx || ctx.canvas.height !== heightPx) {
-    ctx.canvas.width = widthPx
-    ctx.canvas.height = heightPx
+  const { width, height } = mask
+  if (ctx.canvas.width !== width || ctx.canvas.height !== height) {
+    ctx.canvas.width = width
+    ctx.canvas.height = height
   }
-  ctx.clearRect(0, 0, widthPx, heightPx)
-
-  const imageData = ctx.createImageData(mask.width, mask.height)
-  const { data } = imageData
-  for (let i = 0; i < mask.suppress.length; i++) {
-    const o = i * 4
-    const s = mask.suppress[i]
-    const b = mask.boost[i]
+  const imageData = ctx.createImageData(width, height)
+  const pixels = new Uint32Array(imageData.data.buffer)
+  for (let i = 0; i < pixels.length; i++) {
+    const s = show.suppress ? mask.suppress[i] : 0
+    const b = show.boost ? mask.boost[i] : 0
     if (s < 0.02 && b < 0.02) continue
-    data[o] = Math.round(s * 200)
-    data[o + 1] = Math.round(b * 160)
-    data[o + 2] = 60
-    data[o + 3] = Math.round(Math.max(s, b) * 72)
+    // Little-endian ABGR: red for suppress, green for boost.
+    pixels[i] = s > b ? ((s * 90) << 24) | 0x003c3cd2 : ((b * 90) << 24) | 0x0064aa28
   }
-
-  const off = document.createElement('canvas')
-  off.width = mask.width
-  off.height = mask.height
-  off.getContext('2d')?.putImageData(imageData, 0, 0)
-  ctx.drawImage(off, 0, 0, widthPx, heightPx)
-}
-
-/** Brush diameter on preview canvas (px) from mm and layout width. */
-export function maskBrushDiameterPreviewPx(
-  brushRadiusMm: number,
-  layoutWidthMm: number,
-  previewWidthPx: number,
-): number {
-  if (layoutWidthMm <= 0) return brushRadiusMm * 2
-  return (brushRadiusMm * 2 * previewWidthPx) / layoutWidthMm
-}
-
-/** Map preview canvas coordinates to image pixel coordinates. */
-export function previewToImageCoords(
-  clientX: number,
-  clientY: number,
-  previewEl: HTMLElement,
-  imageW: number,
-  imageH: number,
-): { x: number; y: number } | null {
-  const rect = previewEl.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return null
-  const relX = (clientX - rect.left) / rect.width
-  const relY = (clientY - rect.top) / rect.height
-  if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return null
-  return {
-    x: relX * imageW,
-    y: relY * imageH,
-  }
+  ctx.putImageData(imageData, 0, 0)
 }

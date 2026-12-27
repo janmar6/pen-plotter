@@ -39,71 +39,73 @@ function bestAttach(
   return { cost: toEnd, reversed: true, end: start }
 }
 
-function tourTravel(legs: TourLeg[], polylines: PlotPolyline[], start: Point): number {
-  let total = 0
-  let pos = start
-  for (const leg of legs) {
-    const oriented = orientPolyline(polylines[leg.index], leg.reversed)
-    const attach = bestAttach(pos, oriented)
-    total += attach.cost
-    pos = attach.end
-  }
-  return total
-}
+const startOf = (poly: PlotPolyline): Point => poly.points[0]
+const endOf = (poly: PlotPolyline): Point => (poly.dot ? poly.points[0] : poly.points.at(-1)!)
 
 function greedyTour(polylines: PlotPolyline[], start: Point): TourLeg[] {
-  const unused = new Set(polylines.map((_, i) => i))
+  // Flat arrays of endpoints: this loop visits every pair of strokes.
+  const n = polylines.length
+  const sx = Float64Array.from(polylines, (p) => startOf(p).x)
+  const sy = Float64Array.from(polylines, (p) => startOf(p).y)
+  const ex = Float64Array.from(polylines, (p) => endOf(p).x)
+  const ey = Float64Array.from(polylines, (p) => endOf(p).y)
+  const used = new Uint8Array(n)
   const tour: TourLeg[] = []
-  let pos = start
+  let { x, y } = start
 
-  while (unused.size > 0) {
-    let bestIndex = -1
+  for (let step = 0; step < n; step++) {
+    let best = -1
     let bestCost = Infinity
-    let bestReversed = false
-    let bestEnd = pos
-
-    for (const index of unused) {
-      const attach = bestAttach(pos, polylines[index])
-      if (attach.cost < bestCost) {
-        bestCost = attach.cost
-        bestIndex = index
-        bestReversed = attach.reversed
-        bestEnd = attach.end
+    let reversed = false
+    for (let i = 0; i < n; i++) {
+      if (used[i]) continue
+      const toStart = (sx[i] - x) ** 2 + (sy[i] - y) ** 2
+      if (toStart < bestCost) {
+        bestCost = toStart
+        best = i
+        reversed = false
+      }
+      const toEnd = (ex[i] - x) ** 2 + (ey[i] - y) ** 2
+      if (toEnd < bestCost) {
+        bestCost = toEnd
+        best = i
+        reversed = true
       }
     }
-
-    if (bestIndex < 0) break
-    unused.delete(bestIndex)
-    tour.push({ index: bestIndex, reversed: bestReversed })
-    pos = bestEnd
+    if (best < 0) break
+    used[best] = 1
+    tour.push({ index: best, reversed })
+    x = reversed ? sx[best] : ex[best]
+    y = reversed ? sy[best] : ey[best]
   }
-
   return tour
 }
 
+/** Reverses stretches of the tour wherever that shortens the two joins around them. */
 function twoOptImprove(legs: TourLeg[], polylines: PlotPolyline[], start: Point): TourLeg[] {
-  let tour = legs
-  let improved = true
-  let passes = 0
+  const tour = [...legs]
+  const entry = (leg: TourLeg) => (leg.reversed ? endOf : startOf)(polylines[leg.index])
+  const exit = (leg: TourLeg) => (leg.reversed ? startOf : endOf)(polylines[leg.index])
 
-  while (improved && passes < TWO_OPT_PASSES) {
-    improved = false
-    passes++
-    for (let i = 0; i < tour.length - 2; i++) {
-      for (let k = i + 2; k < tour.length; k++) {
-        const reversedSegment = tour
+  for (let pass = 0; pass < TWO_OPT_PASSES; pass++) {
+    let improved = false
+    for (let i = 0; i < tour.length; i++) {
+      const before = i === 0 ? start : exit(tour[i - 1])
+      for (let k = i; k < tour.length; k++) {
+        const after = k + 1 < tour.length ? entry(tour[k + 1]) : null
+        const current = dist(before, entry(tour[i])) + (after ? dist(exit(tour[k]), after) : 0)
+        const flipped = dist(before, exit(tour[k])) + (after ? dist(entry(tour[i]), after) : 0)
+        if (flipped >= current - 1e-9) continue
+        const segment = tour
           .slice(i, k + 1)
           .reverse()
           .map((leg) => ({ index: leg.index, reversed: !leg.reversed }))
-        const candidate = [...tour.slice(0, i), ...reversedSegment, ...tour.slice(k + 1)]
-        if (tourTravel(candidate, polylines, start) < tourTravel(tour, polylines, start)) {
-          tour = candidate
-          improved = true
-        }
+        for (let j = 0; j < segment.length; j++) tour[i + j] = segment[j]
+        improved = true
       }
     }
+    if (!improved) break
   }
-
   return tour
 }
 

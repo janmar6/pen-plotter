@@ -250,6 +250,17 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
                     listening={false}
                   />
                 )
+              case 'path':
+                return (
+                  <KonvaLine
+                    key={`pg-p-${i}`}
+                    {...lineProps}
+                    points={prim.points.flatMap((p) => [p.x, p.y])}
+                    lineCap="round"
+                    lineJoin="round"
+                    listening={false}
+                  />
+                )
               case 'segment':
                 return (
                   <KonvaLine

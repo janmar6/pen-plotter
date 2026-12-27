@@ -6,37 +6,13 @@ import {
 } from 'react'
 import { interpolatePositionAtTime } from '@/core/plot-timing'
 import { nozzleSegmentToBedPen } from '@/core/plot-preview'
-import { SPEED_PRESETS, type SpeedPresetId } from '@/core/speed-presets'
 import { useColorScheme } from '@/hooks/useColorScheme'
-import { useEditorStore } from '@/hooks/useEditorStore'
 import { usePlotPlayback } from '@/hooks/usePlotPlayback'
-import { setSpeedPreset } from '@/store/editor-store'
 import type { PlotPreviewPlan } from '@/core/plot-preview'
 import type { CanvasTheme } from '@/theme'
 import { PlotTimeline } from './PlotTimeline'
 
-export type PreviewPanelMode = 'normal' | 'minimized' | 'maximized'
-
 const VIEW_PADDING = 28
-const PANEL_MODE_KEY = 'penplotter-preview-panel-mode'
-
-function loadPanelMode(): PreviewPanelMode {
-  try {
-    const v = localStorage.getItem(PANEL_MODE_KEY)
-    if (v === 'normal' || v === 'minimized' || v === 'maximized') return v
-  } catch {
-    /* ignore */
-  }
-  return 'normal'
-}
-
-function savePanelMode(mode: PreviewPanelMode) {
-  try {
-    localStorage.setItem(PANEL_MODE_KEY, mode)
-  } catch {
-    /* ignore */
-  }
-}
 
 function bedToScreen(
   x: number,
@@ -260,12 +236,8 @@ function drawPreview(
   ctx.fillText('FRONT', front.x, front.y)
 }
 
-type PlotPreviewPanelProps = {
-  mode: PreviewPanelMode
-  onModeChange: (mode: PreviewPanelMode) => void
-}
-
-export function PlotPreviewPanel({ mode, onModeChange }: PlotPreviewPanelProps) {
+/** Full-size toolpath preview that takes the canvas's place while open. */
+export function PlotPreviewPanel({ onClose }: { onClose: () => void }) {
   const { canvasTheme } = useColorScheme()
   const {
     preview,
@@ -275,7 +247,6 @@ export function PlotPreviewPanel({ mode, onModeChange }: PlotPreviewPanelProps) 
     travelOpacity,
     showFuturePreview,
   } = usePlotPlayback()
-  const { speedPreset } = useEditorStore()
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [viewport, setViewport] = useState({ w: 0, h: 0 })
@@ -288,11 +259,11 @@ export function PlotPreviewPanel({ mode, onModeChange }: PlotPreviewPanelProps) 
     const observer = new ResizeObserver(update)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [mode])
+  }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || viewport.w <= 0 || viewport.h <= 0 || mode === 'minimized') return
+    if (!canvas || viewport.w <= 0 || viewport.h <= 0) return
 
     const dpr = window.devicePixelRatio || 1
     canvas.width = Math.floor(viewport.w * dpr)
@@ -320,91 +291,35 @@ export function PlotPreviewPanel({ mode, onModeChange }: PlotPreviewPanelProps) 
     showToolhead,
     travelOpacity,
     showFuturePreview,
-    mode,
   ])
 
-  const setMode = (next: PreviewPanelMode) => {
-    savePanelMode(next)
-    onModeChange(next)
-  }
-
-  const isMinimized = mode === 'minimized'
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    globalThis.addEventListener('keydown', onKeyDown)
+    return () => globalThis.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   return (
-    <aside className={`plot-preview-panel plot-preview-panel--${mode}`}>
+    <section className="plot-preview-panel">
       <header className="plot-preview-header">
-        <div className="plot-preview-header-row">
-          <h2 className="plot-preview-title">Plot preview</h2>
-          <div className="plot-preview-mode-btns plot-preview-speed-btns">
-            {(Object.keys(SPEED_PRESETS) as SpeedPresetId[]).map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={`plot-preview-mode-btn ${speedPreset === id ? 'active' : ''}`}
-                title={`${SPEED_PRESETS[id].label} — ${SPEED_PRESETS[id].speedMmS} mm/s draw speed`}
-                aria-pressed={speedPreset === id}
-                onClick={() => setSpeedPreset(id)}
-              >
-                {SPEED_PRESETS[id].icon}
-              </button>
-            ))}
-          </div>
-          <div className="plot-preview-mode-btns">
-            <button
-              type="button"
-              className={`plot-preview-mode-btn ${mode === 'minimized' ? 'active' : ''}`}
-              title="Minimized view"
-              aria-pressed={mode === 'minimized'}
-              onClick={() => setMode('minimized')}
-            >
-              ─
-            </button>
-            <button
-              type="button"
-              className={`plot-preview-mode-btn ${mode === 'normal' ? 'active' : ''}`}
-              title="Normal view"
-              aria-pressed={mode === 'normal'}
-              onClick={() => setMode('normal')}
-            >
-              ▢
-            </button>
-            <button
-              type="button"
-              className={`plot-preview-mode-btn ${mode === 'maximized' ? 'active' : ''}`}
-              title="Maximized view"
-              aria-pressed={mode === 'maximized'}
-              onClick={() => setMode('maximized')}
-            >
-              ⛶
-            </button>
-          </div>
-        </div>
+        <h2 className="plot-preview-title">Plot preview</h2>
+        <button type="button" className="png-compare-toggle" onClick={onClose}>
+          Back to editor
+        </button>
       </header>
 
-      {!isMinimized && (
-        <>
-          <div ref={containerRef} className="plot-preview-viewport">
-            {viewport.w > 0 && viewport.h > 0 && (
-              <canvas ref={canvasRef} className="plot-preview-canvas" aria-label="Bed plot preview" />
-            )}
-            {preview.moves.length === 0 && (
-              <p className="plot-preview-empty">Add shapes to see toolpaths</p>
-            )}
-          </div>
+      <div ref={containerRef} className="plot-preview-viewport">
+        {viewport.w > 0 && viewport.h > 0 && (
+          <canvas ref={canvasRef} className="plot-preview-canvas" aria-label="Bed plot preview" />
+        )}
+        {preview.moves.length === 0 && (
+          <p className="plot-preview-empty">Add shapes to see toolpaths</p>
+        )}
+      </div>
 
-          {preview.moves.length > 0 && <PlotTimeline />}
-
-        </>
-      )}
-
-      {isMinimized && (
-        <p className="plot-preview-minimized-hint">
-          {preview.layers.length} layer{preview.layers.length === 1 ? '' : 's'} ·{' '}
-          {preview.moves.length} moves
-        </p>
-      )}
-    </aside>
+      {preview.moves.length > 0 && <PlotTimeline />}
+    </section>
   )
 }
-
-export { loadPanelMode }

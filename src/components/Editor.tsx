@@ -15,24 +15,26 @@ import {
   addObjects,
   clearScene,
   setCanvasSize,
+  setFileName,
   updateObject,
   updateTextContent,
 } from '@/store/editor-store'
 import { ESTONIAN_MONTHS, generateNotebookPage } from '@/core/notebook-generator'
 import { generateDotCalibrationChart, type DotCalibrationOptions } from '@/core/dot-calibration'
+import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
+import { suggestFileName } from '@/core/file-name'
+import { downloadProject } from '@/core/persistence'
+import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
 import { DrawingCanvas } from './DrawingCanvas'
 import { DotCalibrationDialog } from './DotCalibrationDialog'
 import { SpeedCalibrationDialog } from './SpeedCalibrationDialog'
-import {
-  loadPanelMode,
-  PlotPreviewPanel,
-  type PreviewPanelMode,
-} from './PlotPreviewPanel'
+import { PlotPreviewPanel } from './PlotPreviewPanel'
 import { PlotPlaybackProvider } from '@/hooks/usePlotPlayback'
 import { PreviewErrorBoundary } from './PreviewErrorBoundary'
 import { ConfirmDialog } from './ConfirmDialog'
 import { NotebookGeneratorDialog } from './NotebookGeneratorDialog'
 import { PngImportDialog, type PngImportPayload } from './PngImportDialog'
+import { SaveFileDialog } from './SaveFileDialog'
 import { TextDialog, type TextDialogState } from './TextDialog'
 import { Toolbar } from './Toolbar'
 import { WorkspaceMenuBar } from './WorkspaceMenuBar'
@@ -43,8 +45,9 @@ type PngDialogState =
   | null
 
 export function Editor() {
-  const { fontSize, textFont, lineSpacing, canvasSize, pageRotation, scene, selectedIds } = useEditorStore()
+  const { fontSize, textFont, lineSpacing, canvasSize, pageRotation, scene, selectedIds, fileName } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
+  const [saveDialog, setSaveDialog] = useState<'project' | 'gcode' | null>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
   const [notebookDialogOpen, setNotebookDialogOpen] = useState(false)
   const [dotCalibrationDialogOpen, setDotCalibrationDialogOpen] = useState(false)
@@ -53,17 +56,41 @@ export function Editor() {
     null,
   )
   const notebookResolverRef = useRef<((didGenerate: boolean) => void) | null>(null)
-  const [previewMode, setPreviewMode] = useState<PreviewPanelMode>(loadPanelMode)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const closePreview = useCallback(() => setPreviewOpen(false), [])
   const [fileDragActive, setFileDragActive] = useState(false)
   const fileDragDepth = useRef(0)
 
   const dialogsOpen =
     textDialog !== null ||
+    saveDialog !== null ||
     pngDialog !== null ||
     notebookDialogOpen ||
     notebookClearConfirm !== null ||
     dotCalibrationDialogOpen ||
     speedCalibrationDialogOpen
+
+  const suggestedName = fileName ?? suggestFileName(scene)
+
+  const handleSave = (name: string) => {
+    // An untouched suggestion isn't kept, so it can follow later changes to the drawing.
+    if (name !== suggestedName) setFileName(name)
+    setSaveDialog(null)
+    if (saveDialog === 'project') {
+      downloadProject(scene, canvasSize, pageRotation, `${name}.json`)
+      return
+    }
+    const { gcode, plan } = compileSceneToGcode(scene, canvasSize, pageRotation, {
+      profile: NEPTUNE4_PEN,
+    })
+    if (plan.warnings.length > 0) {
+      const proceed = globalThis.confirm(
+        `Export warnings:\n\n${plan.warnings.join('\n')}\n\nExport G-code anyway?`,
+      )
+      if (!proceed) return
+    }
+    downloadGcode(gcode, `${name}.gcode`)
+  }
 
   const handleDotCalibrationGenerate = useCallback((options: DotCalibrationOptions) => {
     addObjects(generateDotCalibrationChart(options))
@@ -216,7 +243,7 @@ export function Editor() {
   return (
     <PlotPlaybackProvider>
     <div
-      className={`editor ${previewMode === 'maximized' ? 'editor-preview-maximized' : ''}${fileDragActive ? ' editor--file-drag' : ''}`}
+      className={`editor${fileDragActive ? ' editor--file-drag' : ''}`}
       onDragEnter={(event) => {
         if (dialogsOpen || !isFileDrag(event.dataTransfer)) return
         event.preventDefault()
@@ -250,7 +277,8 @@ export function Editor() {
         </div>
       )}
       <Toolbar
-        previewMode={previewMode}
+        previewOpen={previewOpen}
+        onExportGcode={() => setSaveDialog('gcode')}
         onEditText={handleTextEdit}
         onImportPng={openImageImport}
         onOpenNotebookGenerator={() => setNotebookDialogOpen(true)}
@@ -258,21 +286,28 @@ export function Editor() {
         onOpenSpeedCalibration={() => setSpeedCalibrationDialogOpen(true)}
       />
       <div className="editor-workspace">
-        {previewMode !== 'maximized' && <WorkspaceMenuBar />}
-        {previewMode !== 'maximized' && (
-          <main className="editor-main">
-            <DrawingCanvas
-              onTextClick={handleTextClick}
-              onTextEdit={handleTextEdit}
-              onPixelGridEdit={handlePixelGridEdit}
-              onLineArtEdit={handleLineArtEdit}
-              suppressOverlays={dialogsOpen}
+        {previewOpen ? (
+          <PreviewErrorBoundary>
+            <PlotPreviewPanel onClose={closePreview} />
+          </PreviewErrorBoundary>
+        ) : (
+          <>
+            <WorkspaceMenuBar
+              onOpenPreview={() => setPreviewOpen(true)}
+              onSaveProject={() => setSaveDialog('project')}
+              onExportGcode={() => setSaveDialog('gcode')}
             />
-          </main>
+            <main className="editor-main">
+              <DrawingCanvas
+                onTextClick={handleTextClick}
+                onTextEdit={handleTextEdit}
+                onPixelGridEdit={handlePixelGridEdit}
+                onLineArtEdit={handleLineArtEdit}
+                suppressOverlays={dialogsOpen}
+              />
+            </main>
+          </>
         )}
-        <PreviewErrorBoundary>
-          <PlotPreviewPanel mode={previewMode} onModeChange={setPreviewMode} />
-        </PreviewErrorBoundary>
       </div>
       <TextDialog
         state={textDialog}
@@ -281,6 +316,15 @@ export function Editor() {
         onConfirmEdit={handleTextConfirmEdit}
         onCancel={() => setTextDialog(null)}
       />
+      {saveDialog && (
+        <SaveFileDialog
+          title={saveDialog === 'project' ? 'Save project' : 'Export G-code'}
+          initialName={suggestedName}
+          extension={saveDialog === 'project' ? '.json' : '.gcode'}
+          onSave={handleSave}
+          onCancel={() => setSaveDialog(null)}
+        />
+      )}
       {pngDialog?.mode === 'import' && (
         <PngImportDialog
           file={pngDialog.file}

@@ -28,6 +28,7 @@ export type PixelPlotPrimitive =
   | { type: 'circle'; center: Point; radius: number }
   | { type: 'dot'; center: Point }
   | { type: 'segment'; a: Point; b: Point }
+  | { type: 'path'; points: Point[] }
   | { type: 'rect'; x: number; y: number; width: number; height: number }
 
 const BAYER_4 = [
@@ -40,6 +41,11 @@ const BAYER_4 = [
 const TONE_SKIP = 6
 const HATCH_MIN_SPACING_MM = 0.5
 const HATCH_MAX_SPACING_MM = 10
+const HATCH_PITCH_PER_ANGLE_MM = 0.3
+/** Shorter dashes read as specks and each costs a pen lift. */
+const HATCH_MIN_SEGMENT_MM = 0.8
+/** Each level halves the lines drawn: level 0 = every line, 1 = every 2nd, … */
+const HATCH_LEVELS = 5
 
 export async function loadImageData(
   file: File,
@@ -148,39 +154,6 @@ function ditherBayer(values: Float32Array, cols: number, rows: number): Uint8Arr
 }
 
 /** Original image as grayscale — no contrast/brightness/invert applied. */
-export function renderBeforePreview(
-  ctx: CanvasRenderingContext2D,
-  imageData: ImageData,
-  widthPx: number,
-): number {
-  const { width, height, data } = imageData
-  const heightPx = Math.round(widthPx * (height / width))
-  const out = ctx.createImageData(widthPx, heightPx)
-
-  for (let py = 0; py < heightPx; py++) {
-    for (let px = 0; px < widthPx; px++) {
-      const sx = Math.floor((px * width) / widthPx)
-      const sy = Math.floor((py * height) / heightPx)
-      const i = (sy * width + sx) * 4
-      const alpha = data[i + 3] / 255
-      const r = data[i] * alpha + 255 * (1 - alpha)
-      const g = data[i + 1] * alpha + 255 * (1 - alpha)
-      const b = data[i + 2] * alpha + 255 * (1 - alpha)
-      const lum = clampTone(0.299 * r + 0.587 * g + 0.114 * b)
-      const o = (py * widthPx + px) * 4
-      out.data[o] = lum
-      out.data[o + 1] = lum
-      out.data[o + 2] = lum
-      out.data[o + 3] = 255
-    }
-  }
-
-  ctx.canvas.width = widthPx
-  ctx.canvas.height = heightPx
-  ctx.putImageData(out, 0, 0)
-  return heightPx
-}
-
 /** Plot preview matching canvas rendering (pen width, stroke outlines). */
 export function renderPlotPreview(
   ctx: CanvasRenderingContext2D,
@@ -233,6 +206,14 @@ export function renderPlotPreview(
         ctx.lineTo(prim.b.x * scale, prim.b.y * scale)
         ctx.stroke()
         break
+      case 'path':
+        ctx.lineWidth = penPx
+        ctx.beginPath()
+        prim.points.forEach((p, i) =>
+          i === 0 ? ctx.moveTo(p.x * scale, p.y * scale) : ctx.lineTo(p.x * scale, p.y * scale),
+        )
+        ctx.stroke()
+        break
       case 'rect':
         ctx.lineWidth = penPx
         ctx.strokeRect(
@@ -263,7 +244,12 @@ export function processImageData(
   const adjusted = applyToneAdjust(sampled, contrast, brightness)
   const ink = luminanceToInk(adjusted, invert)
 
-  const cells = ditherEnabled ? ditherBayer(ink, cols, rows) : quantizeLevels(ink, levels)
+  const cells =
+    options.importStyle === 'wave'
+      ? Uint8Array.from(ink, (v) => Math.round(clampTone(v)))
+      : ditherEnabled
+        ? ditherBayer(ink, cols, rows)
+        : quantizeLevels(ink, levels)
 
   const cellWidthMm = options.widthMm / cols
   const cellHeightMm = options.heightMm / rows
@@ -390,26 +376,6 @@ function hatchSegments(
 }
 
 
-function averageToneAlongLine(
-  grid: PixelGrid,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-): number {
-  const dx = x1 - x0
-  const dy = y1 - y0
-  const len = Math.hypot(dx, dy)
-  if (len < 0.01) return sampleToneAt(grid, x0, y0)
-  const steps = Math.max(2, Math.ceil(len / 0.5))
-  let sum = 0
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps
-    sum += sampleToneAt(grid, x0 + dx * t, y0 + dy * t)
-  }
-  return sum / (steps + 1)
-}
-
 function traceLineSegments(
   grid: PixelGrid,
   x0: number,
@@ -439,7 +405,9 @@ function traceLineSegments(
       start = { x, y }
       drawing = true
     } else if (!shouldDraw && drawing && start) {
-      out.push({ type: 'segment', a: start, b: { x, y } })
+      if (Math.hypot(x - start.x, y - start.y) >= HATCH_MIN_SEGMENT_MM) {
+        out.push({ type: 'segment', a: start, b: { x, y } })
+      }
       drawing = false
       start = null
     }
@@ -503,85 +471,150 @@ function clipLineToRect(
   return maxDist > 0.1 ? { a: bestA, b: bestB } : null
 }
 
-function hatchAngleCount(style: PixelArtStyle): number {
-  if (typeof style.hatchAngles === 'number') {
-    return Math.max(1, Math.min(8, Math.round(style.hatchAngles)))
-  }
-  switch (style.hatchAngle) {
+/** Line angles in drawing order; later ones only appear in darker areas. */
+function hatchAnglesFor(style: PixelArtStyle): number[] {
+  const horizontal = 0
+  const vertical = Math.PI / 2
+  switch (hatchDirection(style)) {
     case 'horizontal':
+      return [horizontal]
     case 'vertical':
-    case 'diagonal':
-      return 1
-    case 'cross':
-      return 2
+      return [vertical]
     default:
-      return 4
+      return [horizontal, vertical]
   }
+}
+
+export type HatchDirection = 'horizontal' | 'vertical' | 'cross'
+
+export function hatchDirection(style: PixelArtStyle): HatchDirection {
+  if (style.hatchAngle === 'horizontal' || style.hatchAngle === 'vertical') return style.hatchAngle
+  if (style.hatchAngle === 'diagonal' || style.hatchAngles === 1) return 'horizontal'
+  return 'cross'
+}
+
+/** Sparse lines show in light areas; the lines between them only where it's darker. */
+function hatchLineLevel(index: number): number {
+  let level = 0
+  while (level < HATCH_LEVELS - 1 && index % 2 ** (level + 1) === 0) level++
+  return level
+}
+
+/** Darkness (0–1) at which lines of this level are needed to reach the right spacing. */
+function hatchLevelMinTone(level: number, pitchMm: number): number {
+  const spacing = pitchMm * 2 ** level
+  const tone =
+    Math.log(HATCH_MAX_SPACING_MM / spacing) /
+    Math.log(HATCH_MAX_SPACING_MM / pitchMm)
+  return Math.min(0.95, tone)
 }
 
 function expandHatchGrid(grid: PixelGrid, style: PixelArtStyle, threshold: number): PixelPlotPrimitive[] {
   const out: PixelPlotPrimitive[] = []
   const widthMm = grid.cols * grid.cellWidthMm
   const heightMm = grid.rows * grid.cellHeightMm
-  const angleCount = hatchAngleCount(style)
-  const x0 = grid.x
-  const y0 = grid.y
-  const cx = x0 + widthMm / 2
-  const cy = y0 + heightMm / 2
-  const maxPerp = Math.hypot(widthMm, heightMm) / 2 + 1
+  const angles = hatchAnglesFor(style)
+  const angleCount = angles.length
+  // Angles overlap, so space each one out to keep solid black from flooding.
+  const pitchMm = Math.max(HATCH_MIN_SPACING_MM, HATCH_PITCH_PER_ANGLE_MM * angleCount)
+  const cx = grid.x + widthMm / 2
+  const cy = grid.y + heightMm / 2
+  const lineCount = Math.ceil(Math.hypot(widthMm, heightMm) / 2 / pitchMm)
   const step = 0.35
 
   for (let layerIdx = 0; layerIdx < angleCount; layerIdx++) {
-    const angle = (Math.PI * layerIdx) / angleCount
+    const angle = angles[layerIdx]
     const dirX = Math.cos(angle)
     const dirY = Math.sin(angle)
-    const perpX = -dirY
-    const perpY = dirX
-    const layerMinTone =
-      layerIdx === 0
-        ? threshold
-        : threshold + ((255 - threshold) * layerIdx) / angleCount
+    const layerMinTone = threshold + ((255 - threshold) * layerIdx) / angleCount
 
-    let offset = -maxPerp
-    while (offset <= maxPerp) {
-      const px = cx + perpX * offset
-      const py = cy + perpY * offset
-      const clipped = clipLineToRect(px, py, dirX, dirY, x0, y0, widthMm, heightMm)
-      if (clipped) {
-        const midTone = averageToneAlongLine(
+    for (let line = -lineCount; line <= lineCount; line++) {
+      const offset = line * pitchMm
+      const clipped = clipLineToRect(
+        cx - dirY * offset,
+        cy + dirX * offset,
+        dirX,
+        dirY,
+        grid.x,
+        grid.y,
+        widthMm,
+        heightMm,
+      )
+      if (!clipped) continue
+      out.push(
+        ...traceLineSegments(
           grid,
           clipped.a.x,
           clipped.a.y,
           clipped.b.x,
           clipped.b.y,
-        )
-        if (midTone >= layerMinTone && midTone >= TONE_SKIP) {
-          out.push(...traceLineSegments(
-            grid,
-            clipped.a.x,
-            clipped.a.y,
-            clipped.b.x,
-            clipped.b.y,
-            layerMinTone,
-            step,
-          ))
-          const spacing =
-            HATCH_MAX_SPACING_MM -
-            (HATCH_MAX_SPACING_MM - HATCH_MIN_SPACING_MM) * toneFactor(midTone)
-          offset += Math.max(HATCH_MIN_SPACING_MM * 0.4, spacing)
-        } else {
-          offset += HATCH_MAX_SPACING_MM
-        }
-      } else {
-        offset += HATCH_MAX_SPACING_MM * 0.5
-      }
+          Math.max(layerMinTone, hatchLevelMinTone(hatchLineLevel(line), pitchMm) * 255),
+          step,
+        ),
+      )
     }
   }
 
   return out
 }
 
+export const DEFAULT_WAVE_SPACING_MM = 2
+/** Points per wave: enough to look round without flooding the plan with moves. */
+const WAVE_POINTS = 8
+/** Wavelength in the lightest and darkest areas. */
+const WAVE_LONG_MM = 5
+const WAVE_SHORT_MM = 1
+
+/** Horizontal lines that wiggle taller and tighter where the image is darker. */
+function expandWaveGrid(grid: PixelGrid, style: PixelArtStyle, threshold: number): PixelPlotPrimitive[] {
+  const out: PixelPlotPrimitive[] = []
+  const widthMm = grid.cols * grid.cellWidthMm
+  const heightMm = grid.rows * grid.cellHeightMm
+  const spacing = Math.max(0.8, style.lineSpacingMm ?? DEFAULT_WAVE_SPACING_MM)
+  const rows = Math.max(1, Math.floor(heightMm / spacing))
+  const maxAmplitude = spacing * 0.5
+
+  for (let row = 0; row < rows; row++) {
+    const baseY = grid.y + (heightMm - (rows - 1) * spacing) / 2 + row * spacing
+    let points: Point[] = []
+    let phase = 0
+    const flush = () => {
+      if (points.length > 1 && points[points.length - 1].x - points[0].x >= HATCH_MIN_SEGMENT_MM) {
+        out.push({ type: 'path', points })
+      }
+      points = []
+    }
+    let x = grid.x
+    while (x <= grid.x + widthMm) {
+      const tone = sampleToneAt(grid, x, baseY)
+      const t = toneFactor(tone)
+      if (tone < threshold) {
+        flush()
+      } else {
+        const y = baseY + Math.sin(phase) * maxAmplitude * t
+        points.push({ x, y: Math.max(grid.y, Math.min(grid.y + heightMm, y)) })
+        phase += (2 * Math.PI) / WAVE_POINTS
+      }
+      x += (WAVE_LONG_MM * (WAVE_SHORT_MM / WAVE_LONG_MM) ** t) / WAVE_POINTS
+    }
+    flush()
+  }
+  return out
+}
+
+const expandedGrids = new WeakMap<PixelGrid, PixelPlotPrimitive[]>()
+
+/** Cached per grid object: the canvas asks for this on every render. */
 export function expandPixelGrid(grid: PixelGrid): PixelPlotPrimitive[] {
+  let primitives = expandedGrids.get(grid)
+  if (!primitives) {
+    primitives = buildPrimitives(grid)
+    expandedGrids.set(grid, primitives)
+  }
+  return primitives
+}
+
+function buildPrimitives(grid: PixelGrid): PixelPlotPrimitive[] {
   const { cols, rows, cells, style, threshold = TONE_SKIP } = grid
   const out: PixelPlotPrimitive[] = []
   const cellMm = Math.min(grid.cellWidthMm, grid.cellHeightMm)
@@ -590,6 +623,9 @@ export function expandPixelGrid(grid: PixelGrid): PixelPlotPrimitive[] {
 
   if (style.kind === 'hatch') {
     return expandHatchGrid(grid, style, threshold)
+  }
+  if (style.kind === 'wave') {
+    return expandWaveGrid(grid, style, threshold)
   }
 
   for (let row = 0; row < rows; row++) {
@@ -634,7 +670,12 @@ export function expandPixelGrid(grid: PixelGrid): PixelPlotPrimitive[] {
 }
 
 const GRID_MIN = 8
-const GRID_MAX = 128
+const GRID_MAX = 256
+
+/** Hatch and waves only sample tone from the grid, so they can use a finer one than drawn cells. */
+export function maxGridDensity(style: ImportStyleId): number {
+  return style === 'hatch' || style === 'wave' ? GRID_MAX : 128
+}
 const DEFAULT_GRID_DENSITY = 48
 
 /** Derive row count from column count while preserving image aspect ratio. */
@@ -697,18 +738,18 @@ export function defaultImportOptions(
   }
 }
 
-export const IMPORT_STYLE_OPTIONS: { id: ImportStyleId; label: string }[] = [
-  { id: 'circle', label: 'Circles (variable size)' },
-  { id: 'scribble', label: 'Scribble' },
-  { id: 'hatch', label: 'Hatch lines' },
+const ALL_STYLES: { id: ImportStyleId; label: string; legacy?: boolean }[] = [
   { id: 'lineArt', label: 'Line art' },
+  { id: 'wave', label: 'Wavy lines' },
+  { id: 'hatch', label: 'Hatch lines' },
+  { id: 'circle', label: 'Circles (variable size)', legacy: true },
+  { id: 'scribble', label: 'Scribble', legacy: true },
 ]
 
-/** @deprecated Use IMPORT_STYLE_OPTIONS */
-export const PIXEL_STYLE_OPTIONS = IMPORT_STYLE_OPTIONS.filter((o) => o.id !== 'lineArt') as {
-  id: PixelArtStyle['kind']
-  label: string
-}[]
+/** Retired styles are only offered when editing an import that already uses one. */
+export function importStyleOptions(current?: ImportStyleId) {
+  return ALL_STYLES.filter((s) => !s.legacy || s.id === current)
+}
 
 export function capturePixelGridSource(
   imageData: ImageData,
@@ -716,6 +757,7 @@ export function capturePixelGridSource(
     PngImportOptions,
     'ditherEnabled' | 'levels' | 'contrast' | 'brightness' | 'invert'
   >,
+  name?: string,
 ): PixelGridSource {
   const canvas = document.createElement('canvas')
   canvas.width = imageData.width
@@ -724,6 +766,7 @@ export function capturePixelGridSource(
   if (!ctx) throw new Error('Could not create canvas context')
   ctx.putImageData(imageData, 0, 0)
   return {
+    ...(name ? { name } : {}),
     imageDataUrl: canvas.toDataURL('image/png'),
     imageWidth: imageData.width,
     imageHeight: imageData.height,

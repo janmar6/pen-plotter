@@ -59,7 +59,8 @@ const FILL_PATTERNS: { id: FillPatternId; label: string }[] = [
 ]
 
 type ToolbarProps = {
-  previewMode?: 'normal' | 'minimized' | 'maximized'
+  previewOpen?: boolean
+  onExportGcode: () => void
   onEditText?: (id: string, position: { x: number; y: number }, content: string, fontSize: number) => void
   onImportPng?: (file: File) => void
   onOpenNotebookGenerator?: () => void
@@ -68,7 +69,8 @@ type ToolbarProps = {
 }
 
 export function Toolbar({
-  previewMode = 'normal',
+  previewOpen = false,
+  onExportGcode,
   onEditText,
   onImportPng,
   onOpenNotebookGenerator,
@@ -110,7 +112,7 @@ export function Toolbar({
   const pngInputRef = useRef<HTMLInputElement>(null)
 
   return (
-    <aside className={`toolbar ${previewMode === 'maximized' ? 'toolbar--preview-focus' : ''}`}>
+    <aside className={`toolbar ${previewOpen ? 'toolbar--preview-focus' : ''}`}>
       <header className="toolbar-brand">
         <h1 className="toolbar-title">
           <span className="toolbar-title-accent">Pen</span> Plotter
@@ -119,7 +121,7 @@ export function Toolbar({
       </header>
       <PlotDurationDisplay />
 
-      {previewMode !== 'maximized' && (
+      {!previewOpen && (
         <section className="toolbar-section">
           <h2>Tools</h2>
           <div className="tool-grid">
@@ -182,7 +184,7 @@ export function Toolbar({
         </section>
       )}
 
-      {previewMode !== 'maximized' && (
+      {!previewOpen && (
         (tool === 'text' || selectedText) && (
           <section className="toolbar-section toolbar-group-section">
             <h2>Text (Hershey)</h2>
@@ -242,7 +244,7 @@ export function Toolbar({
         )
       )}
 
-      {previewMode !== 'maximized' && (
+      {!previewOpen && (
       showFillControls && (
         <section className="toolbar-section toolbar-group-section">
           <div className="fill-pattern-header">
@@ -336,7 +338,7 @@ export function Toolbar({
       )
       )}
 
-      {previewMode !== 'maximized' && (
+      {!previewOpen && (
         (selectedText && onEditText) || selectedIds.length > 0 ? (
           <section className="toolbar-section">
             <h2>Edit</h2>
@@ -373,7 +375,7 @@ export function Toolbar({
         ) : null
       )}
 
-      {previewMode === 'maximized' && <PlotSidebar />}
+      {previewOpen && <PlotSidebar onExportGcode={onExportGcode} />}
 
       <input
         ref={pngInputRef}

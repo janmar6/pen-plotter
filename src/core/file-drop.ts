@@ -1,3 +1,4 @@
+import { baseName } from '@/core/file-name'
 import { deserializeProject } from '@/core/persistence'
 import { loadProject } from '@/store/editor-store'
 
@@ -31,7 +32,7 @@ export async function loadProjectFromFile(file: File): Promise<boolean> {
     const raw = await file.text()
     const result = deserializeProject(raw)
     if (!result) return false
-    loadProject(result.scene, result.canvasSize, result.pageRotation)
+    loadProject(result.scene, result.canvasSize, result.pageRotation, baseName(file.name))
     return true
   } catch {
     return false

@@ -197,8 +197,9 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
 
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
-      if (e.button !== 1) return
+      if (e.button !== 1 && e.button !== 2) return
       const target = e.target as HTMLElement | null
+      if (e.button === 2 && !(target && containerRef.current?.contains(target))) return
       if (target?.closest('input, textarea, select, button, .text-dialog')) return
       e.preventDefault()
       e.stopPropagation()
@@ -210,16 +211,27 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         panY: panRef.current.y,
       }
     }
-    const onMouseUp = (e: MouseEvent) => {
-      if (e.button === 1) setIsPanning(false)
-    }
     window.addEventListener('mousedown', onMouseDown, true)
-    window.addEventListener('mouseup', onMouseUp, true)
-    return () => {
-      window.removeEventListener('mousedown', onMouseDown, true)
-      window.removeEventListener('mouseup', onMouseUp, true)
-    }
+    return () => window.removeEventListener('mousedown', onMouseDown, true)
   }, [])
+
+  // On the window, so a pan keeps going when the pointer leaves the canvas.
+  useEffect(() => {
+    if (!isPanning) return
+    const onMouseMove = (e: MouseEvent) => {
+      const { x, y, panX, panY } = panStart.current
+      setPan({ x: panX + e.clientX - x, y: panY + e.clientY - y })
+    }
+    const stop = () => setIsPanning(false)
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', stop)
+    window.addEventListener('blur', stop)
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', stop)
+      window.removeEventListener('blur', stop)
+    }
+  }, [isPanning])
 
   useEffect(() => {
     const tr = transformerRef.current
@@ -409,14 +421,8 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   )
 
   const handleMouseMove = useCallback(
-    (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
-      if (isPanning && e.evt instanceof MouseEvent) {
-        setPan({
-          x: panStart.current.panX + (e.evt.clientX - panStart.current.x),
-          y: panStart.current.panY + (e.evt.clientY - panStart.current.y),
-        })
-        return
-      }
+    () => {
+      if (isPanning) return
 
       const stage = stageRef.current
       if (!stage) return
@@ -459,10 +465,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
 
   const handleMouseUp = useCallback(
     (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
-      if (isPanning) {
-        setIsPanning(false)
-        return
-      }
+      if (isPanning) return
 
       if (marquee) {
         const { start, end } = marquee
@@ -704,7 +707,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   }, [])
 
   const marqueeRect = marquee ? rectFromPoints(marquee.start, marquee.end) : null
-  const cursor = spaceHeld || isPanning ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
+  const cursor = isPanning ? 'grabbing' : spaceHeld ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
 
   return (
     <div
@@ -712,6 +715,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
       className="canvas-viewport"
       tabIndex={0}
       onMouseDown={focusCanvas}
+      onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) =>
         handleKeyboardShortcut(e.nativeEvent, { onEscape: handleEscapeCanvas })
       }

@@ -69,11 +69,11 @@ export type TextObject = DrawableBase & {
   rotation?: number
 }
 
-export type PixelStyleId = 'circle' | 'scribble' | 'hatch' | 'dot' | 'square' | 'square-fill'
+export type PixelStyleId = 'circle' | 'scribble' | 'hatch' | 'dot' | 'square' | 'square-fill' | 'wave'
 
 /** XDoG line extraction settings for PNG import. */
 export type LineArtSettings = {
-  /** Gaussian sigma — lower = finer lines. */
+  /** Gaussian sigma — lower = finer lines. In px of a 480px-wide image. */
   sigma: number
   /** DoG scale ratio (second blur = sigma × k). */
   k: number
@@ -110,8 +110,20 @@ export type LineArtMask = {
   height: number
 }
 
+/** Settings used only inside areas painted with the boost brush. */
+export type LineArtBoost = {
+  /** Detail level 0–150, independent of the main one. */
+  detail: number
+  /** Divides the edge threshold — higher picks up fainter lines. */
+  sensitivity: number
+  contrast: number
+  brightness: number
+}
+
 /** Stored so imported line art can be re-edited from the original image. */
 export type LineArtSource = {
+  /** Image file name without extension; used to suggest file names. */
+  name?: string
   imageDataUrl: string
   imageWidth: number
   imageHeight: number
@@ -122,8 +134,10 @@ export type LineArtSource = {
   mask?: LineArtMask
   /** How strongly suppress mask removes edges (0–1). */
   maskSuppressStrength?: number
-  /** How strongly boost mask keeps detail (0–1). */
-  maskBoostStrength?: number
+  boost?: LineArtBoost
+  /** Painted areas can be switched off without erasing them (default on). */
+  suppressEnabled?: boolean
+  boostEnabled?: boolean
 }
 
 export type LineArt = DrawableBase & {
@@ -139,6 +153,8 @@ export type LineArt = DrawableBase & {
 
 /** Stored so imported pixel art can be re-edited from the original image. */
 export type PixelGridSource = {
+  /** Image file name without extension; used to suggest file names. */
+  name?: string
   imageDataUrl: string
   imageWidth: number
   imageHeight: number
@@ -155,10 +171,12 @@ export type PixelArtStyle = {
   minSize: number
   /** Max visual size / spacing as a fraction of cell. */
   maxSize: number
-  /** Hatch line angles (1–8) — darker areas use more angles. */
-  hatchAngles?: number
-  /** @deprecated Loaded for backward compatibility. */
+  /** Hatch direction; 'cross' draws horizontal lines, plus vertical ones where darker. */
   hatchAngle?: 'horizontal' | 'vertical' | 'diagonal' | 'cross'
+  /** @deprecated Angle count in older projects: 1 = horizontal, more = cross. */
+  hatchAngles?: number
+  /** Distance between wavy lines (mm). */
+  lineSpacingMm?: number
 }
 
 export type PixelGrid = DrawableBase & {

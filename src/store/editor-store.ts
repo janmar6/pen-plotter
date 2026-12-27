@@ -13,7 +13,6 @@ import {
 } from '@/core/geometry'
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
 import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_DOT_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
-import type { SpeedPresetId } from '@/core/speed-presets'
 import { normalizeSceneLayerOrder } from '@/core/plot-preview'
 import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
 import {
@@ -47,6 +46,8 @@ type Snapshot = {
 
 export type EditorState = {
   scene: Scene
+  /** Name the user chose or loaded; null = suggest one from the contents. */
+  fileName: string | null
   tool: Tool
   fontSize: number
   textFont: HersheyFontId
@@ -62,7 +63,6 @@ export type EditorState = {
   gridSnapEnabled: boolean
   gridSizeMm: number
   labyrinthSeed: number
-  speedPreset: SpeedPresetId | null
   canvasSize: CanvasSizeId
   pageRotation: PageRotation
   selectedIds: string[]
@@ -78,6 +78,7 @@ const MAX_HISTORY = 60
 
 let state: EditorState = {
   scene: { objects: [] },
+  fileName: null,
   tool: 'select',
   fontSize: 4,
   textFont: DEFAULT_FONT_FAMILY,
@@ -93,7 +94,6 @@ let state: EditorState = {
   gridSnapEnabled: false,
   gridSizeMm: DEFAULT_GRID_SIZE_MM,
   labyrinthSeed: (Math.random() * 0xffffffff) >>> 0,
-  speedPreset: null,
   canvasSize: DEFAULT_CANVAS_SIZE,
   pageRotation: 0,
   selectedIds: [],
@@ -453,12 +453,6 @@ export function setGridSnapEnabled(enabled: boolean) {
   notify()
 }
 
-/** Clicking the active preset again clears it back to the profile's own default speed. */
-export function setSpeedPreset(preset: SpeedPresetId | null) {
-  state = { ...state, speedPreset: state.speedPreset === preset ? null : preset }
-  notify()
-}
-
 export function setGridSizeMm(sizeMm: number) {
   state = { ...state, gridSizeMm: Math.max(0.5, sizeMm) }
   notify()
@@ -742,9 +736,14 @@ export function removeSelected() {
   })
 }
 
+export function setFileName(fileName: string) {
+  state = { ...state, fileName }
+  notify()
+}
+
 export function clearScene() {
   commit(() => {
-    state = { ...state, scene: { objects: [] }, selectedIds: [], dimensionEdit: null }
+    state = { ...state, scene: { objects: [] }, fileName: null, selectedIds: [], dimensionEdit: null }
   })
 }
 
@@ -779,11 +778,13 @@ export function loadProject(
   scene: Scene,
   canvasSize: CanvasSizeId,
   pageRotation: PageRotation = 0,
+  fileName: string | null = null,
 ) {
   commit(() => {
     state = {
       ...state,
       scene: structuredClone(scene),
+      fileName,
       canvasSize,
       pageRotation,
       selectedIds: [],

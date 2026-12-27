@@ -1,11 +1,6 @@
 import { useState } from 'react'
-import { CANVAS_SIZES } from '@/core/canvas-sizes'
-import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
-import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
 import { formatLayerDuration, formatPlotDuration } from '@/core/plot-timing'
-import { applySpeedPreset } from '@/core/speed-presets'
 import type { PlotPreviewLayer } from '@/core/plot-preview'
-import { useEditorStore } from '@/hooks/useEditorStore'
 import { usePlotPlayback } from '@/hooks/usePlotPlayback'
 import { reorderPlotLayer } from '@/store/editor-store'
 
@@ -31,37 +26,12 @@ export function PlotDurationDisplay() {
   )
 }
 
-function PlotExportButton() {
-  const { scene, canvasSize, pageRotation, speedPreset } = useEditorStore()
-
-  return (
-    <button
-      type="button"
-      className="action-btn primary-export plot-sidebar-export"
-      disabled={scene.objects.length === 0}
-      onClick={() => {
-        const profile = applySpeedPreset(NEPTUNE4_PEN, speedPreset)
-        const { gcode, plan } = compileSceneToGcode(scene, canvasSize, pageRotation, { profile })
-        if (plan.warnings.length > 0) {
-          const proceed = globalThis.confirm(
-            `Export warnings:\n\n${plan.warnings.join('\n')}\n\nExport G-code anyway?`,
-          )
-          if (!proceed) return
-        }
-        const paper = CANVAS_SIZES[canvasSize].label.toLowerCase()
-        downloadGcode(gcode, `plot-${paper}.gcode`)
-      }}
-    >
-      Export G-code
-    </button>
-  )
-}
-
 type PlotSidebarProps = {
+  onExportGcode: () => void
   showEstimated?: boolean
 }
 
-export function PlotSidebar({ showEstimated = false }: PlotSidebarProps) {
+export function PlotSidebar({ onExportGcode, showEstimated = false }: PlotSidebarProps) {
   const {
     preview,
     activeLayerId,
@@ -166,7 +136,14 @@ export function PlotSidebar({ showEstimated = false }: PlotSidebarProps) {
         )}
       </div>
 
-      <PlotExportButton />
+      <button
+        type="button"
+        className="action-btn primary-export plot-sidebar-export"
+        disabled={preview.moves.length === 0}
+        onClick={onExportGcode}
+      >
+        Export G-code
+      </button>
     </section>
   )
 }

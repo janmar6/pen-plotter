@@ -158,7 +158,7 @@ export function downloadProject(
   scene: Scene,
   canvasSize: CanvasSizeId,
   pageRotation: PageRotation,
-  filename = 'plot.project.json',
+  filename: string,
 ) {
   const blob = new Blob([serializeProject(scene, canvasSize, pageRotation)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)

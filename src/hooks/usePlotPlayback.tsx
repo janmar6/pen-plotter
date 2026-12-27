@@ -17,7 +17,6 @@ import {
 } from '@/core/plot-preview'
 import { moveIndexForTime } from '@/core/plot-timing'
 import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
-import { applySpeedPreset } from '@/core/speed-presets'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { selectObject } from '@/store/editor-store'
 
@@ -48,7 +47,7 @@ function layerAtTime(preview: PlotPreviewPlan, timeSec: number): PlotPreviewLaye
 }
 
 export function PlotPlaybackProvider({ children }: { children: ReactNode }) {
-  const { scene, canvasSize, pageRotation, selectedIds, speedPreset } = useEditorStore()
+  const { scene, canvasSize, pageRotation, selectedIds } = useEditorStore()
   const deferredScene = useDeferredValue(scene)
   const [scrubTimeSec, setScrubTimeSecState] = useState(0)
   const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
@@ -56,18 +55,16 @@ export function PlotPlaybackProvider({ children }: { children: ReactNode }) {
   const [travelOpacity, setTravelOpacity] = useState(0.06)
   const [showFuturePreview, setShowFuturePreview] = useState(true)
 
-  const activeProfile = useMemo(() => applySpeedPreset(NEPTUNE4_PEN, speedPreset), [speedPreset])
-
   const preview = useMemo(() => {
     try {
       return compileSceneToPreviewPlan(deferredScene, canvasSize, pageRotation, {
-        profile: activeProfile,
+        profile: NEPTUNE4_PEN,
       })
     } catch (err) {
       console.error('Plot preview failed:', err)
       return emptyPreview()
     }
-  }, [deferredScene, canvasSize, pageRotation, activeProfile])
+  }, [deferredScene, canvasSize, pageRotation])
 
   const scrubIndex = useMemo(
     () => moveIndexForTime(preview.moveTimings, scrubTimeSec),

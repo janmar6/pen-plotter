@@ -229,7 +229,7 @@ export function compileSceneToPreviewPlan(
       const polylines = orientOpenPolylinesAwayFromEdge(nozzlePolylines, paperBoundsNozzle)
 
       const layerPlan = planStrokes(polylines, profile, [], {
-        optimizeOrder: options.optimizeOrder ?? false,
+        optimizeOrder: options.optimizeOrder ?? true,
       })
       if (layerPlan.moves.length === 0) continue
 
@@ -275,8 +275,8 @@ export function compileSceneToPreviewPlan(
       order: layers.length,
     })
 
-    allSegments.push(...movesToSegments(layerPlanMoves, layerId, moveStartIndex))
-    allMoves.push(...layerPlanMoves)
+    for (const segment of movesToSegments(layerPlanMoves, layerId, moveStartIndex)) allSegments.push(segment)
+    for (const move of layerPlanMoves) allMoves.push(move)
     moveCursor += layerPlanMoves.length
   }
 
@@ -293,8 +293,8 @@ export function compileSceneToPreviewPlan(
       moveCount: layerPlanMoves.length,
       order: layers.length,
     })
-    allSegments.push(...movesToSegments(layerPlanMoves, draft.id, moveStartIndex))
-    allMoves.push(...layerPlanMoves)
+    for (const segment of movesToSegments(layerPlanMoves, draft.id, moveStartIndex)) allSegments.push(segment)
+    for (const move of layerPlanMoves) allMoves.push(move)
     moveCursor += layerPlanMoves.length
   }
 

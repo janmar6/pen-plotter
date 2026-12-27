@@ -170,6 +170,14 @@ export function drawableToTaggedPolylines(object: Drawable): TaggedPlotPolyline[
           case 'segment':
             out.push({ points: [prim.a, prim.b], closed: false, objectId: id, role: 'content' })
             break
+          case 'path':
+            out.push({
+              points: dedupePoints(prim.points),
+              closed: false,
+              objectId: id,
+              role: 'content',
+            })
+            break
           case 'rect':
             out.push({
               ...rectangleToPolyline(prim.x, prim.y, prim.width, prim.height, 0),

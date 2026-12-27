@@ -15,7 +15,7 @@ Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounte
 - **Page rotation** — rotate the whole paper (and its contents) 90° at a time from the Canvas menu
 - **Plot preview** — see the actual toolpath (draw vs. travel moves) before sending anything to the machine, with an estimated plot time
 - **Path optimization** — stroke ordering minimizes travel distance, and pen-down points are routed away from the paper's edge to avoid catching and creasing the sheet
-- **Speed presets & calibration tools** — built-in draw-speed presets plus generators for dot-size and speed-calibration test charts
+- **Calibration tools** — generators for dot-size and speed-calibration test charts
 - **Generative notebook pages** — produces a ready-to-plot monthly page layout
 - **Project save/load** — scenes persist as JSON
 - **G-code export** — `scene → paths → Klipper G-code`, tuned for the target machine profile

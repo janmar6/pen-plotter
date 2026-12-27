@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CANVAS_SIZES } from '@/core/canvas-sizes'
-import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
-import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
-import { downloadProject } from '@/core/persistence'
 import { loadProjectFromFile } from '@/core/file-drop'
-import { applySpeedPreset } from '@/core/speed-presets'
 import { useColorScheme } from '@/hooks/useColorScheme'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import type { ColorSchemePreference } from '@/color-scheme'
@@ -105,12 +101,22 @@ function MenuSliderRow({
   )
 }
 
-export function WorkspaceMenuBar() {
+type WorkspaceMenuBarProps = Readonly<{
+  onOpenPreview: () => void
+  onSaveProject: () => void
+  onExportGcode: () => void
+}>
+
+export function WorkspaceMenuBar({
+  onOpenPreview,
+  onSaveProject,
+  onExportGcode,
+}: WorkspaceMenuBarProps) {
   const [openMenu, setOpenMenu] = useState<WorkspaceMenu | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const { preference: themePreference, setPreference: setThemePreference } = useColorScheme()
-  const { canRedo, canUndo, scene, canvasSize, pageRotation, gridSnapEnabled, gridSizeMm, speedPreset } =
+  const { canRedo, canUndo, scene, canvasSize, gridSnapEnabled, gridSizeMm } =
     useEditorStore()
 
   useEffect(() => {
@@ -145,7 +151,13 @@ export function WorkspaceMenuBar() {
           {openMenu === 'file' && (
             <div className="menu-dropdown" role="menu">
               <MenuItem label="New Canvas" onClick={clearScene} />
-              <MenuItem label="Save" onClick={() => downloadProject(scene, canvasSize, pageRotation)} />
+              <MenuItem
+                label="Save"
+                onClick={() => {
+                  setOpenMenu(null)
+                  onSaveProject()
+                }}
+              />
               <MenuItem label="Load" onClick={() => fileInputRef.current?.click()} />
               <hr className="menu-separator" />
               <MenuItem label="Undo" suffix="Ctrl+Z" disabled={!canUndo} onClick={undo} />
@@ -155,16 +167,8 @@ export function WorkspaceMenuBar() {
                 label="Export G-code"
                 disabled={scene.objects.length === 0}
                 onClick={() => {
-                  const profile = applySpeedPreset(NEPTUNE4_PEN, speedPreset)
-                  const { gcode, plan } = compileSceneToGcode(scene, canvasSize, pageRotation, { profile })
-                  if (plan.warnings.length > 0) {
-                    const proceed = globalThis.confirm(
-                      `Export warnings:\n\n${plan.warnings.join('\n')}\n\nExport G-code anyway?`,
-                    )
-                    if (!proceed) return
-                  }
-                  const paper = CANVAS_SIZES[canvasSize].label.toLowerCase()
-                  downloadGcode(gcode, `plot-${paper}.gcode`)
+                  setOpenMenu(null)
+                  onExportGcode()
                 }}
               />
             </div>
@@ -223,6 +227,12 @@ export function WorkspaceMenuBar() {
               </MenuSubmenu>
             </div>
           )}
+        </div>
+
+        <div className="menu-bar-entry">
+          <button type="button" className="menu-bar-btn" onClick={onOpenPreview}>
+            Plot preview
+          </button>
         </div>
       </div>
 
