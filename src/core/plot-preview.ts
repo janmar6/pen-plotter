@@ -218,6 +218,8 @@ export function compileSceneToPreviewPlan(
     const tagged = drawableToTaggedPolylines(object)
     if (tagged.length === 0) continue
 
+    // Patterns are more fun to watch when they grow line by line, so travel isn't shortened.
+    const keepsOrder = object.type === 'lineArt' && object.pattern != null
     const roleGroups = groupTaggedByRole(tagged)
     const roles = [...roleGroups.keys()].sort(
       (a, b) => roleSortKey(a) - roleSortKey(b),
@@ -232,7 +234,7 @@ export function compileSceneToPreviewPlan(
       const polylines = orientOpenPolylinesAwayFromEdge(nozzlePolylines, paperBoundsNozzle)
 
       const layerPlan = planStrokes(polylines, profile, [], {
-        optimizeOrder: options.optimizeOrder ?? true,
+        optimizeOrder: (options.optimizeOrder ?? true) && !keepsOrder,
       })
       if (layerPlan.moves.length === 0) continue
 

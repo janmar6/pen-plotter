@@ -35,6 +35,7 @@ import { PreviewErrorBoundary } from './PreviewErrorBoundary'
 import { ConfirmDialog } from './ConfirmDialog'
 import { NotebookGeneratorDialog } from './NotebookGeneratorDialog'
 import { PngImportDialog, type PngImportPayload } from './PngImportDialog'
+import { HandwritingSheetDialog } from './HandwritingSheetDialog'
 import { PatternDialog } from './PatternDialog'
 import { SaveFileDialog } from './SaveFileDialog'
 import { TextDialog, type TextDialogState } from './TextDialog'
@@ -50,6 +51,7 @@ export function Editor() {
   const { fontSize, textFont, lineSpacing, canvasSize, pageRotation, scene, selectedIds, fileName } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
   const [saveDialog, setSaveDialog] = useState<'project' | 'gcode' | null>(null)
+  const [handwritingOpen, setHandwritingOpen] = useState(false)
   const [patternDialog, setPatternDialog] = useState<{ editObject?: LineArt } | null>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
   const [notebookDialogOpen, setNotebookDialogOpen] = useState(false)
@@ -68,6 +70,7 @@ export function Editor() {
     textDialog !== null ||
     saveDialog !== null ||
     patternDialog !== null ||
+    handwritingOpen ||
     pngDialog !== null ||
     notebookDialogOpen ||
     notebookClearConfirm !== null ||
@@ -295,6 +298,7 @@ export function Editor() {
         onEditText={handleTextEdit}
         onImportPng={openImageImport}
         onOpenPatterns={() => setPatternDialog({})}
+        onOpenHandwriting={() => setHandwritingOpen(true)}
         onOpenNotebookGenerator={() => setNotebookDialogOpen(true)}
         onOpenDotCalibration={() => setDotCalibrationDialogOpen(true)}
         onOpenSpeedCalibration={() => setSpeedCalibrationDialogOpen(true)}
@@ -330,6 +334,7 @@ export function Editor() {
         onConfirmEdit={handleTextConfirmEdit}
         onCancel={() => setTextDialog(null)}
       />
+      {handwritingOpen && <HandwritingSheetDialog onClose={() => setHandwritingOpen(false)} />}
       {patternDialog && (
         <PatternDialog
           editObject={patternDialog.editObject}

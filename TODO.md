@@ -28,20 +28,15 @@
 - [x] Time and preview strokes in the same order as the exported G-code.
 - [ ] Reordering can turn a stroke back so the pen lands near the paper's edge, undoing `orientOpenPolylinesAwayFromEdge`. Check whether it matters in practice.
 
-## Real arcs (G2/G3), experimental
+## Real arcs (G2/G3): not needed
 
-G-code export currently emits only G0/G1.
-
-- [ ] Check that the printer's Klipper config has `[gcode_arcs]` enabled, and its `resolution`. Klipper splits arcs into short segments itself, so the gain may be smaller files rather than smoother motion.
-- [ ] Emit arcs for circles.
-- [ ] Try fitting arcs to font strokes and other curves.
-- [ ] Keep preview, time estimate and edge safety correct for arcs.
-- [ ] Plot G1 and G2/G3 versions side by side.
+Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each arc into straight segments itself (1 mm by default). Motion wouldn't be smoother than the G1 lines we already export.
 
 ## Realistic handwriting
 
 - [ ] Generator: several variants per letter, joined letters, and natural drift in baseline, slant, size and spacing.
-- [ ] Capture pipeline: printable sample sheet → photo → cleaned-up letters → centreline strokes → personal font.
+- [x] Printable sample sheet (Writing tool), with corner markers for lining up the photo.
+- [ ] Capture pipeline: photo of the sheet → cleaned-up letters → centreline strokes → personal font.
 - [ ] Match the sample closely, including spacing and letter joins.
 - [ ] Other people's handwriting: use with their permission.
 
@@ -52,6 +47,7 @@ G-code export currently emits only G0/G1.
 - [x] Ribbons: sheets of lines that bunch, twist and cross.
 - [x] Flow field.
 - [ ] More classics: moiré, spirograph, contour lines.
+- [x] Plot patterns in the order they're generated, without shortening travel.
 - [x] Full-page generator (Pattern tool); double-click to edit.
 - [ ] Use the patterns as shape fills too.
 

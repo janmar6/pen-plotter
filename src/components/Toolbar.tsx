@@ -64,6 +64,7 @@ type ToolbarProps = {
   onEditText?: (id: string, position: { x: number; y: number }, content: string, fontSize: number) => void
   onImportPng?: (file: File) => void
   onOpenPatterns?: () => void
+  onOpenHandwriting?: () => void
   onOpenNotebookGenerator?: () => void
   onOpenDotCalibration?: () => void
   onOpenSpeedCalibration?: () => void
@@ -75,6 +76,7 @@ export function Toolbar({
   onEditText,
   onImportPng,
   onOpenPatterns,
+  onOpenHandwriting,
   onOpenNotebookGenerator,
   onOpenDotCalibration,
   onOpenSpeedCalibration,
@@ -157,6 +159,15 @@ export function Toolbar({
             >
               <span className="tool-icon">≋</span>
               <span className="tool-label">Pattern</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="Print a sheet for sampling your handwriting"
+              onClick={() => onOpenHandwriting?.()}
+            >
+              <span className="tool-icon">ℓ</span>
+              <span className="tool-label">Writing</span>
             </button>
             <button
               type="button"

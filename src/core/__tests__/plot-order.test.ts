@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { estimateTravelMm, optimizePolylineOrder } from '../path-optimizer'
 import { compileSceneToPlotPlan } from '../plot-pipeline'
 import { compileSceneToPreviewPlan } from '../plot-preview'
+import { defaultPattern } from '../generative-patterns'
 import type { Drawable, PixelGrid } from '../scene-model'
 
 describe('stroke order', () => {
@@ -26,6 +27,28 @@ describe('stroke order', () => {
     expect(compileSceneToPreviewPlan({ objects }, 'A5', 0).moves).toEqual(
       compileSceneToPlotPlan({ objects }, 'A5', 0).moves,
     )
+  })
+
+  it('plots patterns in the order they were generated, unlike images', () => {
+    const paths = [30, 90, 40, 80].map((x) => [{ x, y: 60 }, { x, y: 90 }])
+    const art = {
+      id: 'a',
+      type: 'lineArt',
+      stroke: { type: 'solid' },
+      x: 0,
+      y: 0,
+      widthMm: 148,
+      heightMm: 210,
+      paths,
+    } as Drawable
+    const strokeXs = (object: Drawable) => {
+      const { moves } = compileSceneToPlotPlan({ objects: [object] }, 'A5', 0)
+      const xs = moves.filter((m) => m.pen === 'up').map((m) => m.x)
+      return xs.map((x) => Math.round(x - Math.min(...xs)))
+    }
+    const pattern = defaultPattern('flow', 1)
+    expect(strokeXs({ ...art, pattern } as Drawable)).toEqual([0, 60, 10, 50])
+    expect(strokeXs(art)).not.toEqual([0, 60, 10, 50])
   })
 
   it('handles a dark A3 page of wavy lines', () => {

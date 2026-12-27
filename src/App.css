@@ -1711,6 +1711,33 @@ body {
   box-shadow: var(--shadow);
 }
 
+.handwriting-dialog {
+  width: min(900px, 96vw);
+  max-height: 96vh;
+  overflow-y: auto;
+}
+
+.handwriting-pages {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  margin: 0.9rem 0;
+}
+
+.handwriting-pages img {
+  min-width: 0;
+  max-height: 68vh;
+  border: 2px solid var(--ink);
+  object-fit: contain;
+}
+
+.print-frame {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border: 0;
+}
+
 /* ── PNG import ── */
 
 .png-import-dialog {
