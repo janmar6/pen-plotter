@@ -19,6 +19,7 @@
 
 ## UI: improve and simplify
 
+- [x] Group the toolbar buttons: Draw, Create, Calibrate plotter.
 - [ ] Agree on what to simplify first (ask before redesigning).
 - [ ] Candidate: the import dialog still shows seven main sliders. Decide which others belong in Advanced.
 
@@ -49,14 +50,13 @@ Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each a
 - [ ] Optional colour by height, split into one plot pass per pen.
 - [x] Ribbons: sheets of lines that bunch, twist and cross.
 - [x] Flow field.
-- [ ] More classics: moiré, spirograph, contour lines.
+- [x] More patterns: contours, moiré, lenses, woven tiles, spirograph, pendulum.
 - [x] Plot patterns in the order they're generated, without shortening travel.
 - [x] Full-page generator (Pattern tool); double-click to edit.
 - [ ] Use the patterns as shape fills too.
 
 ## Earlier ideas
 
-- [ ] Dashed and dotted lines that actually plot.
-- [ ] Box template generator: dimensions and flap adjustments → net with cut and fold lines (needs dashed lines).
+- Skipped for now: dashed and dotted lines, box template generator.
 - [ ] SVG import as vector paths (SVGs are currently treated as images).
 - [ ] Double lines.

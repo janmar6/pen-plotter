@@ -1,6 +1,15 @@
 import type { Point } from './scene-model'
 
-export type PatternKind = 'terrain' | 'ribbons' | 'flow'
+export type PatternKind =
+  | 'terrain'
+  | 'ribbons'
+  | 'flow'
+  | 'contours'
+  | 'moire'
+  | 'lenses'
+  | 'tiles'
+  | 'spirograph'
+  | 'pendulum'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -233,6 +242,316 @@ function flow(width: number, height: number, seed: number, v: Record<string, num
   return paths
 }
 
+/** Repeatable random numbers from 0 to 1. */
+function createRandom(seed: number): () => number {
+  let state = Math.imul(seed + 1, 0x9e3779b9)
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let h = Math.imul(state ^ (state >>> 15), state | 1)
+    h ^= h + Math.imul(h ^ (h >>> 7), h | 61)
+    return ((h ^ (h >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Cuts off everything outside the page, ending lines exactly on its edge. */
+function clipToPage(paths: Point[][], width: number, height: number): Point[][] {
+  const clipped: Point[][] = []
+  for (const path of paths) {
+    let current: Point[] = []
+    const flush = () => {
+      if (current.length > 1) clipped.push(current)
+      current = []
+    }
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]
+      const b = path[i]
+      const dx = b.x - a.x
+      const dy = b.y - a.y
+      let from = 0
+      let to = 1
+      for (const [towards, room] of [[-dx, a.x], [dx, width - a.x], [-dy, a.y], [dy, height - a.y]]) {
+        if (towards === 0) {
+          if (room < 0) to = -1
+        } else if (towards < 0) from = Math.max(from, room / towards)
+        else to = Math.min(to, room / towards)
+      }
+      if (from >= to) {
+        flush()
+        continue
+      }
+      if (from > 0) flush()
+      if (current.length === 0) current.push({ x: a.x + dx * from, y: a.y + dy * from })
+      current.push({ x: a.x + dx * to, y: a.y + dy * to })
+      if (to < 1) flush()
+    }
+    flush()
+  }
+  return clipped
+}
+
+/** Joins pieces that meet end to end into long lines, so the pen lifts less often. */
+function joinEnds(pieces: Point[][]): Point[][] {
+  const key = (p: Point) => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)}`
+  const byEnd = new Map<string, number[]>()
+  pieces.forEach((piece, i) => {
+    for (const end of [piece[0], piece[piece.length - 1]]) {
+      const list = byEnd.get(key(end))
+      if (list) list.push(i)
+      else byEnd.set(key(end), [i])
+    }
+  })
+  const used = new Uint8Array(pieces.length)
+  const extend = (path: Point[]) => {
+    for (;;) {
+      const end = key(path[path.length - 1])
+      const next = byEnd.get(end)?.find((i) => !used[i])
+      if (next === undefined) return path
+      used[next] = 1
+      const piece = key(pieces[next][0]) === end ? pieces[next] : [...pieces[next]].reverse()
+      for (let i = 1; i < piece.length; i++) path.push(piece[i])
+    }
+  }
+  const joined: Point[][] = []
+  pieces.forEach((piece, i) => {
+    if (used[i]) return
+    used[i] = 1
+    joined.push(extend(extend([...piece]).reverse()))
+  })
+  return joined
+}
+
+/** Height lines of a landscape seen from above, as on a hiking map. */
+function contours(width: number, height: number, seed: number, v: Record<string, number>): Point[][] {
+  const noise = createNoise(seed)
+  const cols = Math.max(2, Math.ceil(width / 0.9))
+  const rows = Math.max(2, Math.ceil(height / 0.9))
+  const cellW = width / cols
+  const cellH = height / rows
+  const stride = cols + 1
+  const levels = new Float64Array(stride * (rows + 1))
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const n = layeredNoise(noise, (c * cellW) / v.scale, (r * cellH) / v.scale, 4, v.detail)
+      // The tiny shift keeps heights off whole numbers, where lines would touch grid corners.
+      levels[r * stride + c] = n * v.lines + 1e-7
+    }
+  }
+
+  const byLevel = new Map<number, Point[][]>()
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const corners = [
+        { x: c, y: r, h: levels[r * stride + c] },
+        { x: c + 1, y: r, h: levels[r * stride + c + 1] },
+        { x: c + 1, y: r + 1, h: levels[(r + 1) * stride + c + 1] },
+        { x: c, y: r + 1, h: levels[(r + 1) * stride + c] },
+      ]
+      const heights = corners.map((p) => p.h)
+      const highest = Math.max(...heights)
+      for (let level = Math.ceil(Math.min(...heights)); level <= highest; level++) {
+        const crossings: Point[] = []
+        for (let i = 0; i < 4; i++) {
+          const a = corners[i]
+          const b = corners[(i + 1) % 4]
+          if (a.h > level === b.h > level) continue
+          const t = (level - a.h) / (b.h - a.h)
+          crossings.push({ x: (a.x + (b.x - a.x) * t) * cellW, y: (a.y + (b.y - a.y) * t) * cellH })
+        }
+        const pieces = byLevel.get(level) ?? []
+        byLevel.set(level, pieces)
+        for (let i = 0; i + 1 < crossings.length; i += 2) pieces.push([crossings[i], crossings[i + 1]])
+      }
+    }
+  }
+  return [...byLevel.keys()]
+    .sort((a, b) => a - b)
+    .flatMap((level) => joinEnds(byLevel.get(level)!))
+    // Specks smaller than this are only ink dots on paper.
+    .filter((path) => path.length > 5)
+    .map((path) => path.map((p) => ({ x: Math.min(width, p.x), y: Math.min(height, p.y) })))
+}
+
+/** Sets of rings with shifted centres; where they overlap, new shapes appear. */
+function moire(width: number, height: number, seed: number, v: Record<string, number>): Point[][] {
+  const random = createRandom(seed)
+  const noise = createNoise(seed)
+  const turn = random() * Math.PI * 2
+  const layers = Math.round(v.layers)
+  const paths: Point[][] = []
+  for (let layer = 0; layer < layers; layer++) {
+    const direction = turn + (layer / layers) * Math.PI * 2
+    const cx = width / 2 + (Math.cos(direction) * v.shift) / 2
+    const cy = height / 2 + (Math.sin(direction) * v.shift) / 2
+    const reach = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy)) + v.wobble
+    for (let radius = v.spacing; radius < reach; radius += v.spacing) {
+      const steps = Math.max(24, Math.ceil((radius * Math.PI * 2) / 0.8))
+      const ring: Point[] = []
+      for (let i = 0; i <= steps; i++) {
+        const angle = ((i % steps) / steps) * Math.PI * 2
+        const x = Math.cos(angle)
+        const y = Math.sin(angle)
+        // Fades in from the centre, so the smallest rings stay round and never cross.
+        const wave = noise(x * 1.3 + radius / 60 + layer * 31, y * 1.3 - layer * 17)
+        const r = radius + wave * v.wobble * Math.min(1, radius / 40)
+        ring.push({ x: cx + x * r, y: cy + y * r })
+      }
+      paths.push(ring)
+    }
+  }
+  return clipToPage(paths, width, height)
+}
+
+/** Straight lines seen through round magnifying glasses. */
+function lenses(width: number, height: number, seed: number, v: Record<string, number>): Point[][] {
+  const random = createRandom(seed)
+  const placed: { x: number; y: number; r: number }[] = []
+  for (let tries = 0; tries < 600 && placed.length < v.count; tries++) {
+    // Later tries are smaller, so there's still room for them.
+    const r = (v.size / 2) * (0.45 + 0.55 * random()) * (1 - tries / 900)
+    const lens = { x: random() * width, y: random() * height, r }
+    if (placed.every((o) => Math.hypot(o.x - lens.x, o.y - lens.y) > o.r + r)) placed.push(lens)
+  }
+  const steps = Math.max(2, Math.ceil(width / 0.5))
+  const count = Math.max(1, Math.floor(height / v.spacing))
+  const paths: Point[][] = []
+  for (let line = 0; line <= count; line++) {
+    const y = (line / count) * height
+    const path: Point[] = []
+    for (let i = 0; i <= steps; i++) {
+      const p = { x: (i / steps) * width, y }
+      const lens = placed.find((o) => Math.hypot(o.x - p.x, o.y - p.y) < o.r)
+      if (lens) {
+        const from = Math.hypot(p.x - lens.x, p.y - lens.y) / lens.r
+        const grow = (1 + v.bulge) / (1 + v.bulge * from)
+        p.x = lens.x + (p.x - lens.x) * grow
+        p.y = lens.y + (p.y - lens.y) * grow
+      }
+      path.push(p)
+    }
+    paths.push(line % 2 ? path.reverse() : path)
+  }
+  return clipToPage(paths, width, height)
+}
+
+/** Tiles with bundles of quarter circles, turned at random; the bundles join into woven loops. */
+function tiles(width: number, height: number, seed: number, v: Record<string, number>): Point[][] {
+  const random = createRandom(seed)
+  const size = Math.min(v.size, width, height)
+  // Enough tiles to cover the page; the outer ones are cut at its edge.
+  const cols = Math.ceil(width / size - 1e-9)
+  const rows = Math.ceil(height / size - 1e-9)
+  const left = (width - cols * size) / 2
+  const top = (height - rows * size) / 2
+  const lines = Math.round(v.lines)
+  const pieces: Point[][] = []
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const turn = Math.floor(random() * 4)
+      const arc = (corner: number, radius: number, from: number, to: number) => {
+        const cx = corner === 1 || corner === 2 ? 1 : 0
+        const cy = corner >= 2 ? 1 : 0
+        const steps = Math.max(3, Math.ceil(((to - from) * radius * size) / 0.5))
+        const points: Point[] = []
+        for (let i = 0; i <= steps; i++) {
+          const angle = from + ((to - from) * i) / steps + (corner * Math.PI) / 2
+          points.push({
+            x: left + (col + cx + Math.cos(angle) * radius) * size,
+            y: top + (row + cy + Math.sin(angle) * radius) * size,
+          })
+        }
+        pieces.push(points)
+      }
+      for (let i = 0; i < lines; i++) {
+        const radius = (i + 0.5) / lines
+        const quarter = Math.PI / 2
+        arc(turn, radius, 0, quarter)
+        // The bundle from the opposite corner passes underneath the first one.
+        const reach = (1 + radius * radius) / (2 * Math.SQRT2 * radius)
+        const under = (turn + 2) % 4
+        if (reach >= 1) arc(under, radius, 0, quarter)
+        else {
+          const hidden = Math.acos(reach)
+          arc(under, radius, 0, quarter / 2 - hidden)
+          arc(under, radius, quarter / 2 + hidden, quarter)
+        }
+      }
+    }
+  }
+  return clipToPage(joinEnds(pieces), width, height)
+}
+
+/** The toy with gears: a wheel rolling inside a ring, repeated at smaller sizes. */
+function spirograph(width: number, height: number, seed: number, v: Record<string, number>): Point[][] {
+  const random = createRandom(seed)
+  const petals = Math.round(v.petals)
+  const divisor = (a: number, b: number): number => (b === 0 ? a : divisor(b, a % b))
+  // Only wheels that share no divisor with the ring touch every petal before closing.
+  const wheels = Array.from({ length: petals - 1 }, (_, i) => i + 1).filter((w) => divisor(petals, w) === 1)
+  const middling = wheels.filter((w) => w > petals * 0.2 && w < petals * 0.7)
+  const choices = middling.length > 0 ? middling : wheels
+  const wheel = choices[Math.floor(random() * choices.length)]
+  const ratio = wheel / petals
+  const pen = (ratio * v.reach) / 100
+  const start = random() * Math.PI * 2
+  const rings = Math.round(v.rings)
+  const outer = Math.min(width, height) / 2
+  const paths: Point[][] = []
+  for (let ring = 0; ring < rings; ring++) {
+    const scale = (outer * (1 - (ring / rings) * 0.75)) / (1 - ratio + pen)
+    const turn = start + (ring * v.twist * Math.PI) / 180
+    const steps = Math.ceil(petals * 60 + wheel * 60)
+    const path: Point[] = []
+    for (let i = 0; i <= steps; i++) {
+      const t = ((i % steps) / steps) * Math.PI * 2 * wheel
+      const roll = ((1 - ratio) / ratio) * t
+      path.push({
+        x: width / 2 + ((1 - ratio) * Math.cos(t + turn) + pen * Math.cos(turn - roll)) * scale,
+        y: height / 2 + ((1 - ratio) * Math.sin(t + turn) + pen * Math.sin(turn - roll)) * scale,
+      })
+    }
+    paths.push(path)
+  }
+  return paths
+}
+
+/** A pen hanging from swinging pendulums that slowly come to rest: one unbroken line. */
+function pendulum(width: number, height: number, seed: number, v: Record<string, number>): Point[][] {
+  const random = createRandom(seed)
+  const swing = (speed: number, size: number) => {
+    // Slightly off a whole ratio, so every round lands beside the last one.
+    const rate = speed + (random() < 0.5 ? -1 : 1) * v.drift * 0.001 * (0.5 + random())
+    const phase = random() * Math.PI * 2
+    return (t: number) => size * Math.sin(rate * t + phase)
+  }
+  const across = [swing(Math.round(v.across), 1), swing(1, 0.5)]
+  const down = [swing(Math.round(v.down), 1), swing(1, 0.5)]
+  const steps = Math.round(v.rounds * 60 * Math.max(v.across, v.down))
+  const raw: Point[] = []
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * v.rounds * Math.PI * 2
+    const fade = Math.exp((-i / steps) * v.fade)
+    raw.push({
+      x: across.reduce((sum, f) => sum + f(t), 0) * fade,
+      y: down.reduce((sum, f) => sum + f(t), 0) * fade,
+    })
+  }
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const p of raw) {
+    minX = Math.min(minX, p.x)
+    maxX = Math.max(maxX, p.x)
+    minY = Math.min(minY, p.y)
+    maxY = Math.max(maxY, p.y)
+  }
+  const scale = Math.min(width / (maxX - minX), height / (maxY - minY))
+  return [
+    raw.map((p) => ({
+      x: width / 2 + (p.x - (minX + maxX) / 2) * scale,
+      y: height / 2 + (p.y - (minY + maxY) / 2) * scale,
+    })),
+  ]
+}
+
 export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   terrain: {
     label: 'Mountains',
@@ -268,6 +587,70 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'length', label: 'Line length', min: 5, max: 300, step: 1, default: 120, unit: 'mm' },
     ],
     generate: flow,
+  },
+  contours: {
+    label: 'Contours',
+    hint: 'Height lines of hills and valleys, like a hiking map.',
+    params: [
+      { key: 'lines', label: 'Height steps', min: 4, max: 60, step: 1, default: 22 },
+      { key: 'scale', label: 'Hill size', min: 20, max: 250, step: 1, default: 85, unit: 'mm' },
+      { key: 'detail', label: 'Roughness', min: 0, max: 0.6, step: 0.01, default: 0.25 },
+    ],
+    generate: contours,
+  },
+  moire: {
+    label: 'Moiré',
+    hint: 'Overlapping rings that make new shapes where they cross.',
+    params: [
+      { key: 'spacing', label: 'Ring spacing', min: 0.8, max: 8, step: 0.1, default: 2, unit: 'mm' },
+      { key: 'layers', label: 'Ring sets', min: 1, max: 4, step: 1, default: 2 },
+      { key: 'shift', label: 'Shift', min: 0, max: 120, step: 1, default: 24, unit: 'mm' },
+      { key: 'wobble', label: 'Wobble', min: 0, max: 30, step: 0.5, default: 0, unit: 'mm' },
+    ],
+    generate: moire,
+  },
+  lenses: {
+    label: 'Lenses',
+    hint: 'Straight lines bulging as if seen through glass balls.',
+    params: [
+      { key: 'spacing', label: 'Line spacing', min: 0.8, max: 8, step: 0.1, default: 2, unit: 'mm' },
+      { key: 'count', label: 'Lenses', min: 1, max: 40, step: 1, default: 9 },
+      { key: 'size', label: 'Largest lens', min: 10, max: 200, step: 1, default: 85, unit: 'mm' },
+      { key: 'bulge', label: 'Bulge', min: 0, max: 5, step: 0.1, default: 1.8 },
+    ],
+    generate: lenses,
+  },
+  tiles: {
+    label: 'Woven tiles',
+    hint: 'Randomly turned tiles whose arcs join into woven loops.',
+    params: [
+      { key: 'size', label: 'Tile size', min: 8, max: 80, step: 1, default: 26, unit: 'mm' },
+      { key: 'lines', label: 'Lines per band', min: 1, max: 24, step: 1, default: 9 },
+    ],
+    generate: tiles,
+  },
+  spirograph: {
+    label: 'Spirograph',
+    hint: 'A wheel rolling inside a ring. Each variation uses another wheel.',
+    params: [
+      { key: 'petals', label: 'Petals', min: 3, max: 90, step: 1, default: 37 },
+      { key: 'reach', label: 'Pen reach', min: 10, max: 150, step: 1, default: 80, unit: '%' },
+      { key: 'rings', label: 'Nested copies', min: 1, max: 12, step: 1, default: 3 },
+      { key: 'twist', label: 'Turn per copy', min: 0, max: 45, step: 0.5, default: 5, unit: '°' },
+    ],
+    generate: spirograph,
+  },
+  pendulum: {
+    label: 'Pendulum',
+    hint: 'One unbroken line from pendulums slowly coming to rest.',
+    params: [
+      { key: 'across', label: 'Swings across', min: 1, max: 7, step: 1, default: 2 },
+      { key: 'down', label: 'Swings down', min: 1, max: 7, step: 1, default: 3 },
+      { key: 'rounds', label: 'Rounds', min: 5, max: 150, step: 1, default: 35 },
+      { key: 'drift', label: 'Drift', min: 0, max: 20, step: 0.5, default: 6 },
+      { key: 'fade', label: 'Slowing down', min: 0, max: 5, step: 0.1, default: 1.6 },
+    ],
+    generate: pendulum,
   },
 }
 

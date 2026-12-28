@@ -93,7 +93,7 @@ export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
           <canvas ref={canvasRef} className="pattern-preview" aria-label="Pattern preview" />
 
           <div className="png-import-options">
-            <div className="line-art-mask-toolbar-row" role="group" aria-label="Pattern type">
+            <div className="pattern-kinds" role="group" aria-label="Pattern type">
               {PATTERN_KINDS.map((kind) => (
                 <button
                   key={kind}

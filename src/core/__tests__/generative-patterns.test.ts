@@ -6,7 +6,8 @@ describe('generative patterns', () => {
     it(`${kind} stays inside its area, at any seed`, () => {
       for (let seed = 0; seed < 8; seed++) {
         const paths = generatePattern(defaultPattern(kind, seed), 120, 180)
-        expect(paths.length).toBeGreaterThan(20)
+        // Some patterns are a single long line.
+        expect(paths.flat().length).toBeGreaterThan(1000)
         for (const p of paths.flat()) {
           expect(p.x >= -1e-6 && p.x <= 120 + 1e-6 && p.y >= -1e-6 && p.y <= 180 + 1e-6).toBe(true)
         }

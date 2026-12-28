@@ -130,7 +130,7 @@ export function Toolbar({
 
       {!previewOpen && (
         <section className="toolbar-section">
-          <h2>Tools</h2>
+          <h2>Draw</h2>
           <div className="tool-grid">
             {TOOLS.map((t) => (
               <button
@@ -143,6 +143,10 @@ export function Toolbar({
                 <span className="tool-label">{t.label}</span>
               </button>
             ))}
+          </div>
+
+          <h2 className="tool-group-title">Create</h2>
+          <div className="tool-grid tool-grid-wide">
             <button
               type="button"
               className="tool-btn tool-btn-import"
@@ -157,7 +161,7 @@ export function Toolbar({
             <button
               type="button"
               className="tool-btn"
-              title="Generate mountains, ribbons or a flow field"
+              title="Generate mountains, moiré, spirographs and more"
               onClick={() => onOpenPatterns?.()}
             >
               <span className="tool-icon">≋</span>
@@ -183,29 +187,35 @@ export function Toolbar({
               </span>
               <span className="tool-label">Notebook</span>
             </button>
-            <button
-              type="button"
-              className="tool-btn"
-              title="Print a dot-size calibration chart"
-              onClick={() => onOpenDotCalibration?.()}
-            >
-              <span className="tool-icon tool-icon-svg">
-                <RetroTargetIcon size={18} />
-              </span>
-              <span className="tool-label">Calibrate</span>
-            </button>
-            <button
-              type="button"
-              className="tool-btn"
-              title="Download a speed calibration G-code chart"
-              onClick={() => onOpenSpeedCalibration?.()}
-            >
-              <span className="tool-icon tool-icon-svg">
-                <RetroSpeedIcon size={18} />
-              </span>
-              <span className="tool-label">Speed test</span>
-            </button>
           </div>
+
+          <details className="tool-group-details">
+            <summary>Calibrate plotter</summary>
+            <div className="tool-grid tool-grid-wide">
+              <button
+                type="button"
+                className="tool-btn"
+                title="Print a dot-size calibration chart"
+                onClick={() => onOpenDotCalibration?.()}
+              >
+                <span className="tool-icon tool-icon-svg">
+                  <RetroTargetIcon size={18} />
+                </span>
+                <span className="tool-label">Dot size</span>
+              </button>
+              <button
+                type="button"
+                className="tool-btn"
+                title="Download a speed calibration G-code chart"
+                onClick={() => onOpenSpeedCalibration?.()}
+              >
+                <span className="tool-icon tool-icon-svg">
+                  <RetroSpeedIcon size={18} />
+                </span>
+                <span className="tool-label">Speed</span>
+              </button>
+            </div>
+          </details>
         </section>
       )}
 
