@@ -44,7 +44,7 @@ Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each a
 - [ ] Joined letters, for people who write that way.
 - [x] Printable sample sheet (Writing tool), with corner markers for lining up the photo.
 - [x] Read photos of the sheet into pen strokes, review the letters, and save them as a personal font.
-- [ ] Keep handwriting outside the browser too (export and import a file).
+- [x] Keep handwriting outside the browser too (export and import a file).
 - [ ] Match the sample closely, including spacing and letter joins.
 - [ ] Other people's handwriting: use with their permission.
 
@@ -62,5 +62,5 @@ Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each a
 ## Earlier ideas
 
 - Skipped for now: dashed and dotted lines, box template generator.
-- [ ] SVG import as vector paths (SVGs are currently treated as images).
+- On the back burner: SVG import as vector paths (SVGs are currently treated as images).
 - [ ] Double lines.

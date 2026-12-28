@@ -4,7 +4,9 @@ import {
   buildHandwritingFont,
   cellKey,
   loadHandwritingFont,
+  parseHandwriting,
   saveHandwritingFont,
+  serializeHandwriting,
 } from '@/core/handwriting-font'
 import type { Glyph, ReadPage } from '@/core/handwriting-reader'
 import {
@@ -12,6 +14,7 @@ import {
   handwritingSheetPrintHtml,
   handwritingSheetSvg,
 } from '@/core/handwriting-sheet'
+import { downloadJson } from '@/core/persistence'
 import { printHtml } from '@/core/print-html'
 
 /** Drawn at the same scale for every letter, with room for tails and accents. */
@@ -39,6 +42,7 @@ type Props = Readonly<{
 
 export function HandwritingDialog({ onClose, onWrite }: Props) {
   const fileRef = useRef<HTMLInputElement>(null)
+  const fontFileRef = useRef<HTMLInputElement>(null)
   const workerRef = useRef<Worker | null>(null)
   const [pages, setPages] = useState<ReadPage[]>([])
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set())
@@ -105,6 +109,21 @@ export function HandwritingDialog({ onClose, onWrite }: Props) {
       setSaved(font)
       setPages([])
       setMessage(null)
+    } else {
+      setMessage('The browser would not store the handwriting. Its storage may be full.')
+    }
+  }
+
+  const loadFile = async (file: File) => {
+    const font = parseHandwriting(await file.text().catch(() => ''))
+    if (!font) {
+      setMessage(`${file.name} isn't a handwriting file, or it's damaged.`)
+      return
+    }
+    if (saved && !globalThis.confirm('Replace your saved handwriting with the one in this file?')) return
+    if (saveHandwritingFont(font)) {
+      setSaved(font)
+      setMessage(`Loaded ${file.name}.`)
     } else {
       setMessage('The browser would not store the handwriting. Its storage may be full.')
     }
@@ -186,6 +205,18 @@ export function HandwritingDialog({ onClose, onWrite }: Props) {
             e.target.value = ''
           }}
         />
+        <input
+          ref={fontFileRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          aria-label="Handwriting file"
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) void loadFile(file)
+            e.target.value = ''
+          }}
+        />
         <div className="text-dialog-actions">
           <button type="button" onClick={onClose}>
             Close
@@ -193,6 +224,24 @@ export function HandwritingDialog({ onClose, onWrite }: Props) {
           <button type="button" onClick={() => printHtml(handwritingSheetPrintHtml())}>
             Print sheet
           </button>
+          {pages.length === 0 && (
+            <button
+              type="button"
+              disabled={progress !== null}
+              onClick={() => fontFileRef.current?.click()}
+            >
+              Load file
+            </button>
+          )}
+          {pages.length === 0 && saved && (
+            <button
+              type="button"
+              title="Keep a copy, or move your handwriting to another browser"
+              onClick={() => downloadJson(serializeHandwriting(saved), 'my-handwriting.json')}
+            >
+              Save file
+            </button>
+          )}
           <button
             type="button"
             className={pages.length === 0 && !saved ? 'primary' : undefined}

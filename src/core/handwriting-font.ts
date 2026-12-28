@@ -74,3 +74,36 @@ function readStoredFont(): HandwritingFont | null {
     return null
   }
 }
+
+const FILE_TYPE = 'penplotter-handwriting'
+
+export const serializeHandwriting = (font: HandwritingFont): string =>
+  JSON.stringify({ type: FILE_TYPE, ...font })
+
+const isGlyph = (value: unknown): value is Glyph => {
+  const glyph = value as Glyph | null
+  return (
+    Number.isFinite(glyph?.width) &&
+    Array.isArray(glyph?.strokes) &&
+    glyph.strokes.length > 0 &&
+    glyph.strokes.every(
+      (s) =>
+        Array.isArray(s) && s.length > 0 && s.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)),
+    )
+  )
+}
+
+/** Reads a saved handwriting file, or gives null if it's something else or damaged. */
+export function parseHandwriting(json: string): HandwritingFont | null {
+  try {
+    const data = JSON.parse(json) as Partial<HandwritingFont> & { type?: string }
+    if (data?.type !== FILE_TYPE || data.version !== 1 || !data.glyphs || !Array.isArray(data.lines)) return null
+    const characters = Object.values(data.glyphs)
+    if (characters.length === 0) return null
+    if (!characters.every((g) => Array.isArray(g) && g.length > 0 && g.every(isGlyph))) return null
+    if (!data.lines.every((l) => typeof l?.text === 'string' && isGlyph(l.glyph))) return null
+    return { version: 1, glyphs: data.glyphs, lines: data.lines }
+  } catch {
+    return null
+  }
+}

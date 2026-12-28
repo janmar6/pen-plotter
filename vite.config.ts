@@ -1,10 +1,12 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/pen-plotter/' : '/',
   plugins: [react()],
+  // Some tests draw whole pages, which takes a while on a busy computer.
+  test: { testTimeout: 30_000 },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

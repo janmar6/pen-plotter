@@ -154,17 +154,20 @@ function isPoint(value: unknown): value is { x: number; y: number } {
   )
 }
 
+export function downloadJson(json: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
 export function downloadProject(
   scene: Scene,
   canvasSize: CanvasSizeId,
   pageRotation: PageRotation,
   filename: string,
 ) {
-  const blob = new Blob([serializeProject(scene, canvasSize, pageRotation)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
+  downloadJson(serializeProject(scene, canvasSize, pageRotation), filename)
 }
