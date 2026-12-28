@@ -10,7 +10,8 @@ import { HERSHEY_FONTS } from '@/fonts/hershey'
 import {
   isFillable,
   MIN_FONT_SIZE_MM,
-  DEFAULT_LINE_SPACING,
+  DEFAULT_MESSINESS,
+  defaultLineSpacing,
   type TextObject,
   type Tool,
 } from '@/core/scene-model'
@@ -22,18 +23,20 @@ import {
   setHideOutline,
   regenerateLabyrinthFill,
   setLineSpacing,
+  setMessiness,
   setTextFont,
   setPatternCircleSize,
   setPatternDotSize,
   updateTextFont,
   varyHandwriting,
-  removeTextWrap,
+  resetTextWrap,
   updateTextFontSize,
   setPatternSize,
   setTool,
   updateTextLineSpacing,
+  updateTextMessiness,
 } from '@/store/editor-store'
-import { PlotDurationDisplay, PlotSidebar } from './PlotSidebar'
+import { PlotDurationButton, PlotSidebar } from './PlotSidebar'
 import { PatternOffsetPad } from './PatternOffsetPad'
 import { RetroCalendarIcon, RetroImageIcon, RetroSpeedIcon, RetroTargetIcon } from './RetroIcons'
 import { SliderRow } from './SliderRow'
@@ -63,6 +66,7 @@ const FILL_PATTERNS: { id: FillPatternId; label: string }[] = [
 
 type ToolbarProps = {
   previewOpen?: boolean
+  onTogglePreview: () => void
   onExportGcode: () => void
   onEditText?: (id: string, position: { x: number; y: number }, content: string, fontSize: number) => void
   onImportPng?: (file: File) => void
@@ -75,6 +79,7 @@ type ToolbarProps = {
 
 export function Toolbar({
   previewOpen = false,
+  onTogglePreview,
   onExportGcode,
   onEditText,
   onImportPng,
@@ -89,6 +94,7 @@ export function Toolbar({
     fontSize,
     textFont,
     lineSpacing,
+    messiness,
     fillPattern,
     patternSize,
     patternCircleSize,
@@ -126,7 +132,7 @@ export function Toolbar({
         </h1>
         <p className="toolbar-tagline">draw · plot · print</p>
       </header>
-      <PlotDurationDisplay />
+      <PlotDurationButton previewOpen={previewOpen} onClick={onTogglePreview} />
 
       {!previewOpen && (
         <section className="toolbar-section">
@@ -281,25 +287,43 @@ export function Toolbar({
                   else setLineSpacing(value)
                 }}
                 onReset={() => {
-                  if (selectedText) updateTextLineSpacing(selectedText.id, DEFAULT_LINE_SPACING)
-                  else setLineSpacing(DEFAULT_LINE_SPACING)
+                  if (selectedText) updateTextLineSpacing(selectedText.id, defaultLineSpacing(displayFont))
+                  else setLineSpacing(defaultLineSpacing(displayFont))
                 }}
                 format={(v) => v.toFixed(2)}
               />
+              {displayFont === 'handwriting' && (
+                <SliderRow
+                  label="Neat to messy"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(
+                    (selectedText ? (selectedText.messiness ?? DEFAULT_MESSINESS) : messiness) * 100,
+                  )}
+                  onChange={(value) => {
+                    if (selectedText) updateTextMessiness(selectedText.id, value / 100)
+                    else setMessiness(value / 100)
+                  }}
+                  onReset={() => {
+                    if (selectedText) updateTextMessiness(selectedText.id, DEFAULT_MESSINESS)
+                    else setMessiness(DEFAULT_MESSINESS)
+                  }}
+                  format={(v) => `${v}%`}
+                />
+              )}
               {selectedText?.wrapWidth !== undefined && (
                 <button
                   type="button"
                   className="png-compare-toggle"
-                  onClick={() => removeTextWrap(selectedText.id)}
+                  onClick={() => resetTextWrap(selectedText.id)}
                 >
-                  Stop wrapping
+                  Reset wrapping
                 </button>
               )}
-              <p className="hint hint-flush">
-                {selectedText
-                  ? 'Drag a side to wrap · Drag a corner to resize · Double-click to edit'
-                  : 'Click canvas to place · Double-click text to edit'}
-              </p>
+              {!selectedText && (
+                <p className="hint hint-flush">Click canvas to place · Double-click text to edit</p>
+              )}
             </div>
           </section>
         )

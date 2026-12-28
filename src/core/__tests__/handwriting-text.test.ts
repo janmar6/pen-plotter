@@ -18,8 +18,8 @@ const font: HandwritingFont = {
     },
   ],
 }
-const write = (text: string, seed = 1, fontSize = 8) =>
-  handwritingToPaths(text, font, { fontSize, lineSpacing: 1.5, seed })
+const write = (text: string, seed = 1, fontSize = 8, messiness = 0.5) =>
+  handwritingToPaths(text, font, { fontSize, lineSpacing: 1.5, seed, messiness })
 const height = (path: { y: number }[]) => Math.abs(path[0].y - path[1].y)
 
 describe('writing in someone’s handwriting', () => {
@@ -34,7 +34,7 @@ describe('writing in someone’s handwriting', () => {
 
   it('never uses the same version twice in a row', () => {
     for (let seed = 0; seed < 40; seed++) {
-      const [a, b] = write('ll', seed).map((p) => Math.round(height(p)))
+      const [a, b] = write('ll', seed, 8, 0).map((p) => Math.round(height(p)))
       expect(a).not.toBe(b)
     }
   })
@@ -56,6 +56,41 @@ describe('writing in someone’s handwriting', () => {
       paths.map((p) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y).toFixed(4))
     expect(heights(wrapped(20))).toEqual(heights(wrapped()))
     expect(Math.max(...wrapped(20).flat().map((p) => p.x))).toBeLessThan(21)
+  })
+
+  it('bends repeated letters differently, and leaves them as sampled when neat', () => {
+    const shapes = (messiness: number) =>
+      write('HHHH', 1, 8, messiness).map((p) => (p[1].x - p[0].x).toFixed(4))
+    expect(new Set(shapes(0.5)).size).toBe(4)
+    expect(new Set(shapes(0)).size).toBe(1)
+  })
+
+  it('tucks letters together only where their shapes leave room', () => {
+    const line = (...points: [number, number][]) => ({
+      width: 6,
+      strokes: [points.map(([x, y]) => ({ x, y }))],
+    })
+    const shapes: HandwritingFont = {
+      version: 1,
+      glyphs: { A: [line([0, 0], [3, -8], [6, 0])], V: [line([0, -8], [3, 0], [6, -8])], H: [line([0, 0], [0, -8], [6, -8], [6, 0])] },
+      lines: [],
+    }
+    const gap = (text: string) => {
+      const [a, b] = handwritingToPaths(text, shapes, { fontSize: 8, lineSpacing: 1, seed: 1, messiness: 0 })
+      return Math.min(...b.map((p) => p.x)) - Math.max(...a.map((p) => p.x))
+    }
+    expect(gap('AV')).toBeLessThan(gap('HH') - 1)
+    expect(gap('HH')).toBeCloseTo(handwritingMetrics(shapes).letterGap)
+  })
+
+  it('draws dots that were read as a point without length', () => {
+    const dot = { width: 0, strokes: [[{ x: 0, y: 0 }, { x: 0, y: 0 }]] }
+    const [path] = handwritingToPaths('.', { ...font, glyphs: { '.': [dot] } }, {
+      fontSize: 8,
+      lineSpacing: 1,
+      seed: 1,
+    })
+    expect(Math.hypot(path[1].x - path[0].x, path[1].y - path[0].y)).toBeGreaterThan(0.1)
   })
 
   it('falls back for characters the writer did not provide', () => {

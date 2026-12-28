@@ -1,11 +1,14 @@
 import { v4 as uuid } from 'uuid'
 import type { CanvasSizeId, PageRotation } from '@/core/canvas-sizes'
-import { DEFAULT_CANVAS_SIZE } from '@/core/canvas-sizes'
+import { DEFAULT_CANVAS_SIZE, getPaperDimensions } from '@/core/canvas-sizes'
 import {
   relayoutText,
   textFrame,
   applyRotationDelta,
   DEFAULT_GRID_SIZE_MM,
+  MIN_FITTED_WIDTH_MM,
+  PAGE_MARGIN_MM,
+  widthToPageEdge,
   getObjectBounds,
   normalizeRectangle,
   transformObject,
@@ -20,7 +23,9 @@ import {
   DEFAULT_FAT_TEXT,
   DEFAULT_FONT_FAMILY,
   DEFAULT_LINE_SPACING,
+  DEFAULT_MESSINESS,
   DEFAULT_STROKE,
+  defaultLineSpacing,
   isFillable,
 } from '@/core/scene-model'
 import { type HersheyFontId, textToPaths } from '@/fonts/hershey'
@@ -53,6 +58,7 @@ export type EditorState = {
   fontSize: number
   textFont: HersheyFontId
   lineSpacing: number
+  messiness: number
   fatText: boolean
   fillPattern: FillPatternId
   patternSize: number
@@ -84,6 +90,7 @@ let state: EditorState = {
   fontSize: 4,
   textFont: DEFAULT_FONT_FAMILY,
   lineSpacing: DEFAULT_LINE_SPACING,
+  messiness: DEFAULT_MESSINESS,
   fatText: DEFAULT_FAT_TEXT,
   fillPattern: 'none',
   patternSize: DEFAULT_PATTERN_SIZE_MM,
@@ -209,13 +216,63 @@ export function setFontSize(size: number) {
   notify()
 }
 
-/** Applies changes to text and lays it out again in the same place. */
+/** Applies changes to text and lays it out again in the same place, wrapped if it would leave the page. */
 function withNewLayout(text: TextObject, changes: Partial<TextObject>): Partial<TextObject> {
-  return { ...changes, ...relayoutText(text, layoutPaths({ ...text, ...changes })) }
+  const next = { ...text, ...changes }
+  const placed = relayoutText(text, layoutPaths(next))
+  if (next.wrapWidth !== undefined) return { ...changes, ...placed }
+  const paper = getPaperDimensions(state.canvasSize, state.pageRotation)
+  if (textFrame({ ...next, ...placed }).width <= widthToPageEdge(text, paper, 0)) return { ...changes, ...placed }
+  const wrapWidth = Math.max(MIN_FITTED_WIDTH_MM, widthToPageEdge(text, paper))
+  return { ...changes, wrapWidth, ...relayoutText(text, layoutPaths({ ...next, wrapWidth })) }
+}
+
+/**
+ * Adds text with the current text settings, wrapped and moved so it stays on the page.
+ * Without a position it goes below everything else, or to the top when there's no room left.
+ */
+export function addText(content: string, at?: Point) {
+  const { fontSize, textFont, lineSpacing, messiness } = state
+  const paper = getPaperDimensions(state.canvasSize, state.pageRotation)
+  const text: TextObject = {
+    id: '',
+    type: 'text',
+    stroke: DEFAULT_STROKE,
+    content,
+    position: at ?? { x: PAGE_MARGIN_MM, y: PAGE_MARGIN_MM },
+    fontSize,
+    fontFamily: textFont,
+    ...(textFont === 'handwriting' ? { seed: Math.floor(Math.random() * 1_000_000), messiness } : {}),
+    lineSpacing,
+    fat: false,
+    paths: [],
+  }
+  text.paths = layoutPaths(text)
+  if (text.paths.length === 0) return
+
+  let { left, top, width, height } = textFrame(text)
+  if (left + width > paper.widthMm) {
+    const room = paper.widthMm - PAGE_MARGIN_MM - left
+    text.wrapWidth = Math.max(room, Math.min(MIN_FITTED_WIDTH_MM, width))
+    text.paths = layoutPaths(text)
+    left = Math.max(PAGE_MARGIN_MM, Math.min(left, paper.widthMm - PAGE_MARGIN_MM - text.wrapWidth))
+    ;({ top, height } = textFrame(text))
+  }
+  const lowest = paper.heightMm - PAGE_MARGIN_MM - height
+  if (!at) {
+    const below = state.scene.objects.reduce(
+      (y, o) => Math.max(y, (getObjectBounds(o)?.maxY ?? 0) + PAGE_MARGIN_MM / 2),
+      PAGE_MARGIN_MM,
+    )
+    top = below <= lowest ? below : PAGE_MARGIN_MM
+  } else if (top + height > paper.heightMm) {
+    top = Math.max(PAGE_MARGIN_MM, lowest)
+  }
+  addObject({ ...text, ...relayoutText(text, text.paths, { left, top }) })
 }
 
 const layoutPaths = (t: TextObject) =>
-  textToPaths(t.content, t.fontSize, t.lineSpacing, t.fat, t.fontFamily, t.seed, t.wrapWidth)
+  textToPaths(t.content, t.fontSize, t.lineSpacing, t.fat, t.fontFamily, t.seed, t.wrapWidth, t.messiness)
 
 /** Wraps text to a new width while a side of its box is dragged. Call between beginGesture and endGesture. */
 export function dragTextWidth(original: TextObject, wrapWidth: number, side: 'left' | 'right') {
@@ -230,14 +287,25 @@ export function dragTextWidth(original: TextObject, wrapWidth: number, side: 'le
   updateObjectLive(original.id, { wrapWidth, ...relayoutText(original, paths, { left, top }) })
 }
 
-export function removeTextWrap(id: string) {
+/** Back to the text's own line breaks, wrapping only where it would leave the page. */
+export function resetTextWrap(id: string) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
   updateObject(id, withNewLayout(obj, { wrapWidth: undefined }))
 }
 
+/** Follows the new font's default, unless the user picked their own spacing. */
+const spacingForNewFont = (current: number, from: HersheyFontId, to: HersheyFontId) =>
+  current === defaultLineSpacing(from) ? defaultLineSpacing(to) : current
+
+const fontChange = (text: TextObject, font: HersheyFontId): Partial<TextObject> => ({
+  fontFamily: font,
+  lineSpacing: spacingForNewFont(text.lineSpacing, text.fontFamily, font),
+})
+
 export function setTextFont(font: HersheyFontId) {
-  state = { ...state, textFont: font }
+  const lineSpacing = spacingForNewFont(state.lineSpacing, state.textFont, font)
+  state = { ...state, textFont: font, lineSpacing }
   const selected = new Set(state.selectedIds)
   const ids = state.scene.objects.filter((o) => selected.has(o.id) && o.type === 'text').map((o) => o.id)
   if (ids.length === 0) {
@@ -250,7 +318,7 @@ export function setTextFont(font: HersheyFontId) {
       scene: {
         objects: state.scene.objects.map((obj) => {
           if (!ids.includes(obj.id) || obj.type !== 'text') return obj
-          return { ...obj, ...withNewLayout(obj, { fontFamily: font }) }
+          return { ...obj, ...withNewLayout(obj, fontChange(obj, font)) }
         }),
       },
     }
@@ -260,7 +328,7 @@ export function setTextFont(font: HersheyFontId) {
 export function updateTextFont(id: string, font: HersheyFontId) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  updateObject(id, withNewLayout(obj, { fontFamily: font }))
+  updateObject(id, withNewLayout(obj, fontChange(obj, font)))
 }
 
 /** Rewrites handwritten text with other versions of the letters. */
@@ -274,6 +342,17 @@ export function varyHandwriting(id: string) {
 export function setLineSpacing(spacing: number) {
   state = { ...state, lineSpacing: spacing }
   notify()
+}
+
+export function setMessiness(messiness: number) {
+  state = { ...state, messiness }
+  notify()
+}
+
+export function updateTextMessiness(id: string, messiness: number) {
+  const obj = state.scene.objects.find((o) => o.id === id)
+  if (!obj || obj.type !== 'text') return
+  updateObject(id, withNewLayout(obj, { messiness }))
 }
 
 export function setFatText(fat: boolean) {

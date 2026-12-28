@@ -1,6 +1,6 @@
 import type { HandwritingFont } from './handwriting-font'
 import type { Glyph } from './handwriting-reader'
-import type { Point } from './scene-model'
+import { DEFAULT_MESSINESS, type Point } from './scene-model'
 import { wrapLines, type CharBox } from './text-wrap'
 
 type Metrics = { capHeight: number; letterGap: number; wordGap: number }
@@ -70,6 +70,48 @@ function randomAt(seed: number, line: number, index: number, use: number): numbe
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
+type Outline = { left: number[]; right: number[] }
+const outlineCache = new WeakMap<Glyph, Outline>()
+const BANDS = 20
+
+/** Leftmost and rightmost ink at each height, from well above the capitals down to the tails. */
+function outlineOf(glyph: Glyph, capHeight: number): Outline {
+  const cached = outlineCache.get(glyph)
+  if (cached) return cached
+  const left = new Array<number>(BANDS).fill(Infinity)
+  const right = new Array<number>(BANDS).fill(-Infinity)
+  const band = (y: number) =>
+    Math.max(0, Math.min(BANDS - 1, Math.floor((y / capHeight + 1.4) * (BANDS / 2))))
+  for (const stroke of glyph.strokes) {
+    stroke.forEach((p, i) => {
+      const q = stroke[i + 1] ?? p
+      const steps = Math.abs(band(q.y) - band(p.y)) * 2 + 1
+      for (let s = 0; s <= steps; s++) {
+        const x = p.x + ((q.x - p.x) * s) / steps
+        const b = band(p.y + ((q.y - p.y) * s) / steps)
+        left[b] = Math.min(left[b], x)
+        right[b] = Math.max(right[b], x)
+      }
+    })
+  }
+  const outline = { left, right }
+  outlineCache.set(glyph, outline)
+  return outline
+}
+
+/** How much closer two letters can sit because their shapes leave room, as in "To" or "AV". */
+function tuck(first: Glyph, second: Glyph, capHeight: number): number {
+  const { right } = outlineOf(first, capHeight)
+  const { left } = outlineOf(second, capHeight)
+  let room = Infinity
+  for (let b = 0; b < BANDS; b++) {
+    // Neighbouring heights count too, so strokes don't end up touching diagonally.
+    const reach = Math.max(right[b - 1] ?? -Infinity, right[b], right[b + 1] ?? -Infinity)
+    room = Math.min(room, first.width - reach + left[b])
+  }
+  return Math.max(0, Math.min(room * 0.7, capHeight * 0.2))
+}
+
 function findGlyphs(font: HandwritingFont, char: string): Glyph[] | null {
   const plain = char.normalize('NFD')[0]
   for (const candidate of [
@@ -94,28 +136,49 @@ export type HandwritingOptions = {
   seed: number
   /** Start a new line when the text gets wider than this, mm. */
   wrapWidth?: number
+  /** 0 = as neat as the samples, 1 = very messy. */
+  messiness?: number
   /** Supplies characters that aren't on the handwriting sheet, sized for the given capital height. */
   fallback?: (char: string, capHeight: number) => Glyph | null
 }
 
-type PlacedChar = CharBox & { glyph: Glyph | null; size: number; angle: number; lift: number }
+type PlacedChar = CharBox & {
+  glyph: Glyph | null
+  size: number
+  angle: number
+  lift: number
+  slant: number
+  /** Bends the letter a little, so no two are ever identical. */
+  bend: (p: Point) => Point
+}
 
 /** Writes text with someone's own letters. The same seed always gives the same result. */
 export function handwritingToPaths(
   text: string,
   font: HandwritingFont,
-  { fontSize, lineSpacing, seed, wrapWidth, fallback }: HandwritingOptions,
+  { fontSize, lineSpacing, seed, wrapWidth, messiness = DEFAULT_MESSINESS, fallback }: HandwritingOptions,
 ): Point[][] {
   const { capHeight, letterGap, wordGap } = handwritingMetrics(font)
   const scale = fontSize / capHeight
+  const mess = messiness * 2
   const lastUsed = new Map<Glyph[], number>()
 
   // Every letter is chosen before wrapping, so changing the width only moves letters around.
   const chars = [...text.replace(/…/g, '...')].map((char, index): PlacedChar => {
     /** Spread around zero, mostly close to it. */
     const wobble = (use: number) =>
-      randomAt(seed, 0, index, use) + randomAt(seed, 0, index, use + 50) - 1
-    const blank = { char, glyph: null, size: 1, angle: 0, lift: 0, inkStart: 0, inkEnd: 0 }
+      (randomAt(seed, 0, index, use) + randomAt(seed, 0, index, use + 50) - 1) * mess
+    /** Half its own, half drifting slowly along the text, the way a hand does. */
+    const vary = (use: number) => {
+      const place = index / 6
+      const step = Math.floor(place)
+      const t = (place - step) ** 2 * (3 - 2 * (place - step))
+      const from = randomAt(seed, 0, step, use + 100)
+      const to = randomAt(seed, 0, step + 1, use + 100)
+      return (from + (to - from) * t - 0.5) * mess + wobble(use) * 0.5
+    }
+    const bend = (p: Point) => p
+    const blank = { char, glyph: null, size: 1, angle: 0, lift: 0, slant: 0, bend, inkStart: 0, inkEnd: 0 }
     if (/\s/.test(char)) {
       const gap = (wordGap - letterGap) * (1 + wobble(1) * 0.2)
       return { ...blank, advance: char === '\t' ? gap * 3 : gap }
@@ -130,42 +193,67 @@ export function handwritingToPaths(
       lastUsed.set(versions, pick)
       glyph = versions[pick]
     }
-    const size = 1 + wobble(3) * 0.05
+    const size = 1 + vary(3) * 0.05
+    const phase = (use: number) => randomAt(seed, 0, index, use) * Math.PI * 2
+    const [a, b, c, d] = [phase(10), phase(11), phase(12), phase(13)]
+    const strength = capHeight * 0.03 * mess
     return {
       char,
       glyph,
       size,
-      angle: wobble(4) * 0.035,
-      lift: wobble(5) * capHeight * 0.035,
+      angle: vary(4) * 0.035,
+      lift: vary(5) * capHeight * 0.035,
+      slant: vary(7) * 0.045,
+      bend: (p) => {
+        const u = p.x / capHeight
+        const v = p.y / capHeight
+        return {
+          x: p.x + strength * (Math.sin(v * 2.4 + a) + 0.5 * Math.sin(v * 5 + b)),
+          y: p.y + strength * (Math.sin(u * 2.8 + c) + 0.5 * Math.sin(u * 5.5 + d)),
+        }
+      },
       inkStart: 0,
       inkEnd: glyph.width * size,
-      advance: glyph.width * size + letterGap * (1 + wobble(6) * 0.35),
+      advance: glyph.width * size + letterGap * Math.max(0.6, 1 + vary(6) * 0.35),
     }
+  })
+  chars.forEach((box, i) => {
+    const next = chars[i + 1]?.glyph
+    if (box.glyph && next) box.advance -= tuck(box.glyph, next, capHeight) * box.size
   })
 
   const paths: Point[][] = []
-  wrapLines(chars, wrapWidth === undefined ? undefined : wrapWidth / scale).forEach((indexes, line) => {
+  // Lines don't start exactly below each other; the box keeps room for the ones furthest in.
+  const deepestIndent = capHeight * 0.3 * mess
+  const room = wrapWidth === undefined ? undefined : Math.max(0, wrapWidth / scale - deepestIndent)
+  wrapLines(chars, room).forEach((indexes, line) => {
     const wobble = (use: number) =>
-      randomAt(seed, line + 1, 0, use) + randomAt(seed, line + 1, 0, use + 50) - 1
-    const baseline = fontSize * (1 + line * lineSpacing)
+      (randomAt(seed, line + 1, 0, use) + randomAt(seed, line + 1, 0, use + 50) - 1) * mess
+    const baseline = fontSize * (1 + line * lineSpacing + (line > 0 ? wobble(2) * 0.08 : 0))
     const slope = wobble(0) * 0.006
     const phase = randomAt(seed, line + 1, 0, 1) * Math.PI * 2
-    let x = 0
+    let x = deepestIndent * randomAt(seed, line + 1, 0, 3)
 
     for (const index of indexes) {
-      const { glyph, size, angle, lift, advance } = chars[index]
+      const { glyph, size, angle, lift, slant, bend, advance } = chars[index]
       if (glyph) {
         const cos = Math.cos(angle) * size
         const sin = Math.sin(angle) * size
         const middle = glyph.width / 2
-        const drift = x * slope + Math.sin(x / (capHeight * 6) + phase) * capHeight * 0.03 + lift
+        const drift = x * slope + Math.sin(x / (capHeight * 6) + phase) * capHeight * 0.03 * mess + lift
         for (const stroke of glyph.strokes) {
-          const placed = stroke.map((p) => ({
-            x: (x + middle * size + (p.x - middle) * cos - p.y * sin) * scale,
-            y: baseline + (drift + (p.x - middle) * sin + p.y * cos) * scale,
-          }))
-          if (placed.length === 1) placed.push({ x: placed[0].x + DOT_MM, y: placed[0].y + DOT_MM })
-          paths.push(placed)
+          const placed = stroke.map((raw) => {
+            const p = bend(raw)
+            const px = p.x - middle - p.y * slant
+            return {
+              x: (x + middle * size + px * cos - p.y * sin) * scale,
+              y: baseline + (drift + px * sin + p.y * cos) * scale,
+            }
+          })
+          const [first] = placed
+          // A quick dot can be read as a point without length, which would leave no ink.
+          const isDot = placed.every((p) => Math.hypot(p.x - first.x, p.y - first.y) < DOT_MM)
+          paths.push(isDot ? [first, { x: first.x + DOT_MM, y: first.y + DOT_MM }] : placed)
         }
       }
       x += advance

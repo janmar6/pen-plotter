@@ -281,6 +281,8 @@ export function textToPaths(
   seed = 0,
   /** Start a new line when the text gets wider than this, mm. */
   wrapWidth?: number,
+  /** Only for handwriting: 0 = neat, 1 = messy. */
+  messiness?: number,
 ): Point[][] {
   if (!text) return []
 
@@ -291,6 +293,7 @@ export function textToPaths(
       lineSpacing,
       seed,
       wrapWidth,
+      messiness,
       fallback: plainGlyph,
     })
     return fat ? fattenPaths(paths, fontSize) : paths

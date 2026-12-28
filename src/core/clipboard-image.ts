@@ -1,5 +1,15 @@
 import type { Scene } from '@/core/scene-model'
 
+/** Longest text that can be pasted; about ten full pages of small writing. */
+export const MAX_PASTED_TEXT = 20_000
+
+export function textFromClipboard(data: DataTransfer | null): string {
+  return (data?.getData('text/plain') ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u00a0/g, ' ')
+    .replace(/^\n+|\s+$/g, '')
+}
+
 export function imageFileFromClipboard(data: DataTransfer | null): File | null {
   if (!data) return null
 

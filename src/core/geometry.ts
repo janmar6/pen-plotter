@@ -166,6 +166,26 @@ export function relayoutText(
   }
 }
 
+/** Space kept free at the page's edges when text is fitted to it. */
+export const PAGE_MARGIN_MM = 10
+/** Text starting close to the edge still gets lines this wide. */
+export const MIN_FITTED_WIDTH_MM = 40
+
+type PaperSize = { widthMm: number; heightMm: number }
+
+/** How far text can run from its first corner, along its own direction, before it leaves the page. */
+export function widthToPageEdge(text: TextObject, paper: PaperSize, marginMm = PAGE_MARGIN_MM): number {
+  const { left, top, rotation } = textFrame(text)
+  const start = fromTextFrame({ x: left, y: top }, rotation)
+  const direction = turn({ x: 1, y: 0 }, rotation)
+  const along = (from: number, step: number, size: number) =>
+    Math.abs(step) < 1e-6 ? Infinity : ((step > 0 ? size - marginMm : marginMm) - from) / step
+  return Math.min(
+    along(start.x, direction.x, paper.widthMm),
+    along(start.y, direction.y, paper.heightMm),
+  )
+}
+
 export function getObjectPivot(object: Drawable): Point {
   if (object.type === 'text') {
     const { left, top, width, height, rotation } = textFrame(object)

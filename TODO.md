@@ -20,6 +20,9 @@
 ## UI: improve and simplify
 
 - [x] Group the toolbar buttons: Draw, Create, Calibrate plotter.
+- [x] Plot time opens the preview; preview options folded away; click or drag anywhere on the timeline.
+- [x] Paste text from anywhere; text wraps to stay on the page.
+- [x] Export warnings come before naming the file.
 - [ ] Agree on what to simplify first (ask before redesigning).
 - [ ] Candidate: the import dialog still shows seven main sliders. Decide which others belong in Advanced.
 
@@ -37,6 +40,7 @@ Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each a
 
 - [x] Write with it: "My handwriting" font in the Text tool, with varied letters, measured spacing and natural drift.
 - [x] Wrap text by dragging the sides of its box; corners still scale it.
+- [x] More natural: every letter bends a little, spacing follows letter shapes, variation drifts, uneven margin, Neat to messy slider.
 - [ ] Joined letters, for people who write that way.
 - [x] Printable sample sheet (Writing tool), with corner markers for lining up the photo.
 - [x] Read photos of the sheet into pen strokes, review the letters, and save them as a personal font.

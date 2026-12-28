@@ -9,29 +9,36 @@ function roleLabel(role: PlotPreviewLayer['role']): string {
   return role
 }
 
-export function PlotDurationDisplay() {
+type PlotDurationButtonProps = {
+  previewOpen: boolean
+  onClick: () => void
+}
+
+/** Shows the plot time; opens and closes the plot preview. */
+export function PlotDurationButton({ previewOpen, onClick }: PlotDurationButtonProps) {
   const { preview } = usePlotPlayback()
 
   if (preview.totalDurationSec <= 0) return null
 
   return (
-    <div
-      className="plot-duration-display plot-duration-display--sidebar"
-      aria-label={`Estimated plot time ${formatPlotDuration(preview.totalDurationSec)}`}
+    <button
+      type="button"
+      className={`plot-duration-display${previewOpen ? ' active' : ''}`}
+      aria-pressed={previewOpen}
+      onClick={onClick}
     >
       <span className="plot-duration-eyebrow">Estimated plot</span>
       <span className="plot-duration-value">{formatPlotDuration(preview.totalDurationSec)}</span>
-      <span className="plot-duration-rule" aria-hidden />
-    </div>
+      <span className="plot-duration-action">{previewOpen ? 'Back to editor' : 'Show preview'}</span>
+    </button>
   )
 }
 
 type PlotSidebarProps = {
   onExportGcode: () => void
-  showEstimated?: boolean
 }
 
-export function PlotSidebar({ onExportGcode, showEstimated = false }: PlotSidebarProps) {
+export function PlotSidebar({ onExportGcode }: PlotSidebarProps) {
   const {
     preview,
     activeLayerId,
@@ -47,7 +54,6 @@ export function PlotSidebar({ onExportGcode, showEstimated = false }: PlotSideba
 
   return (
     <section className="toolbar-plot-sidebar">
-      {showEstimated && <PlotDurationDisplay />}
       {preview.warnings.length > 0 && (
         <div className="plot-sidebar-warnings">
           {preview.warnings.map((w) => (
@@ -56,35 +62,38 @@ export function PlotSidebar({ onExportGcode, showEstimated = false }: PlotSideba
         </div>
       )}
 
-      <div className="plot-sidebar-toggles">
-        <label className="slider-label slider-label-check">
-          <input
-            type="checkbox"
-            checked={showToolhead}
-            onChange={(e) => setShowToolhead(e.target.checked)}
-          />
-          Toolhead visualizer
-        </label>
-        <label className="slider-label">
-          <span>Empty moves opacity</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={Math.round(travelOpacity * 100)}
-            onChange={(e) => setTravelOpacity(Number.parseInt(e.target.value, 10) / 100)}
-          />
-        </label>
-        <label className="slider-label slider-label-check">
-          <input
-            type="checkbox"
-            checked={showFuturePreview}
-            onChange={(e) => setShowFuturePreview(e.target.checked)}
-          />
-          Future preview
-        </label>
-      </div>
+      <details className="tool-group-details">
+        <summary>Preview options</summary>
+        <div className="plot-sidebar-toggles">
+          <label className="slider-label slider-label-check">
+            <input
+              type="checkbox"
+              checked={showToolhead}
+              onChange={(e) => setShowToolhead(e.target.checked)}
+            />
+            Toolhead visualizer
+          </label>
+          <label className="slider-label">
+            <span>Empty moves opacity</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(travelOpacity * 100)}
+              onChange={(e) => setTravelOpacity(Number.parseInt(e.target.value, 10) / 100)}
+            />
+          </label>
+          <label className="slider-label slider-label-check">
+            <input
+              type="checkbox"
+              checked={showFuturePreview}
+              onChange={(e) => setShowFuturePreview(e.target.checked)}
+            />
+            Future preview
+          </label>
+        </div>
+      </details>
 
       <div className="toolbar-plot-draw-order">
         <h2>Draw order</h2>

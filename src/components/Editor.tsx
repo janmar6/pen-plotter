@@ -4,15 +4,17 @@ import {
   canCopySelectedImage,
   copySelectedImageToClipboard,
   imageFileFromClipboard,
+  MAX_PASTED_TEXT,
+  textFromClipboard,
 } from '@/core/clipboard-image'
 import { isFileDrag, loadProjectFromFile, pickDroppedFile } from '@/core/file-drop'
-import type { LineArt, PixelGrid, Point } from '@/core/scene-model'
-import { textToPaths } from '@/fonts/hershey'
+import { HANDWRITING_LINE_SPACING, type LineArt, type PixelGrid, type Point } from '@/core/scene-model'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { isTextEntryTarget } from '@/hooks/useKeyboardShortcuts'
 import {
   addObject,
   addObjects,
+  addText,
   clearScene,
   setCanvasSize,
   setFileName,
@@ -54,7 +56,7 @@ type PngDialogState =
   | null
 
 export function Editor() {
-  const { fontSize, textFont, lineSpacing, canvasSize, pageRotation, scene, selectedIds, fileName } = useEditorStore()
+  const { fontSize, canvasSize, pageRotation, scene, selectedIds, fileName } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
   const [saveDialog, setSaveDialog] = useState<'project' | 'gcode' | null>(null)
   const [handwritingOpen, setHandwritingOpen] = useState(false)
@@ -93,16 +95,22 @@ export function Editor() {
       downloadProject(scene, canvasSize, pageRotation, `${name}.json`)
       return
     }
-    const { gcode, plan } = compileSceneToGcode(scene, canvasSize, pageRotation, {
-      profile: NEPTUNE4_PEN,
-    })
-    if (plan.warnings.length > 0) {
+    downloadGcode(compileGcode().gcode, `${name}.gcode`)
+  }
+
+  const compileGcode = () =>
+    compileSceneToGcode(scene, canvasSize, pageRotation, { profile: NEPTUNE4_PEN })
+
+  /** Warns before asking for a name, so nobody names a file they then decide not to export. */
+  const startGcodeExport = () => {
+    const { warnings } = compileGcode().plan
+    if (warnings.length > 0) {
       const proceed = globalThis.confirm(
-        `Export warnings:\n\n${plan.warnings.join('\n')}\n\nExport G-code anyway?`,
+        `Export warnings:\n\n${warnings.join('\n')}\n\nExport G-code anyway?`,
       )
       if (!proceed) return
     }
-    downloadGcode(gcode, `${name}.gcode`)
+    setSaveDialog('gcode')
   }
 
   const handleDotCalibrationGenerate = useCallback((options: DotCalibrationOptions) => {
@@ -176,9 +184,22 @@ export function Editor() {
       if (dialogsOpen) return
       if (isTextEntryTarget(event.target)) return
       const file = imageFileFromClipboard(event.clipboardData)
-      if (!file) return
+      const text = textFromClipboard(event.clipboardData)
+      // Word and Excel copy a picture along with the text; copied image files only bring their name.
+      if (file && !/\s/.test(text)) {
+        event.preventDefault()
+        openImageImport(file)
+        return
+      }
+      if (!text) return
       event.preventDefault()
-      openImageImport(file)
+      if (text.length > MAX_PASTED_TEXT) {
+        alert(`That text is too long to paste (${text.length} characters, at most ${MAX_PASTED_TEXT}).`)
+        return
+      }
+      setPreviewOpen(false)
+      setTool('select')
+      addText(text)
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -209,26 +230,9 @@ export function Editor() {
     [],
   )
 
-  const handleTextConfirmPlace = useCallback(
-    (position: Point, content: string) => {
-      const seed = Math.floor(Math.random() * 1_000_000)
-      const paths = textToPaths(content, fontSize, lineSpacing, false, textFont, seed)
-      if (paths.length > 0) {
-        addObject({
-          type: 'text',
-          content,
-          position,
-          fontSize,
-          fontFamily: textFont,
-          ...(textFont === 'handwriting' ? { seed } : {}),
-          lineSpacing,
-          fat: false,
-          paths,
-        })
-      }
-    },
-    [fontSize, textFont, lineSpacing],
-  )
+  const handleTextConfirmPlace = useCallback((position: Point, content: string) => {
+    addText(content, position)
+  }, [])
 
   const handleTextConfirmEdit = useCallback((id: string, content: string) => {
     updateTextContent(id, content)
@@ -302,7 +306,8 @@ export function Editor() {
       )}
       <Toolbar
         previewOpen={previewOpen}
-        onExportGcode={() => setSaveDialog('gcode')}
+        onTogglePreview={() => setPreviewOpen((open) => !open)}
+        onExportGcode={startGcodeExport}
         onEditText={handleTextEdit}
         onImportPng={openImageImport}
         onOpenPatterns={() => setPatternDialog({})}
@@ -321,7 +326,7 @@ export function Editor() {
             <WorkspaceMenuBar
               onOpenPreview={() => setPreviewOpen(true)}
               onSaveProject={() => setSaveDialog('project')}
-              onExportGcode={() => setSaveDialog('gcode')}
+              onExportGcode={startGcodeExport}
             />
             <main className="editor-main">
               <DrawingCanvas
@@ -349,7 +354,7 @@ export function Editor() {
             const font = loadHandwritingFont()
             // Start at the size it was really written, with room for tails and accents.
             if (font) setFontSize(Math.round(handwritingMetrics(font).capHeight * 2) / 2)
-            setLineSpacing(1.6)
+            setLineSpacing(HANDWRITING_LINE_SPACING)
             setTextFont('handwriting')
             setTool('text')
             setHandwritingOpen(false)

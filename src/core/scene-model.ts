@@ -72,6 +72,8 @@ export type TextObject = DrawableBase & {
   wrapWidth?: number
   /** Which natural variation to use when the font is the user's handwriting. */
   seed?: number
+  /** How uneven the user's handwriting is written, 0 (neat) to 1 (messy). */
+  messiness?: number
   /** Cumulative rotation (deg) baked into `paths` — tracked so re-laying-out text (font/size/content changes) can re-apply it instead of resetting to 0. */
   rotation?: number
 }
@@ -238,6 +240,13 @@ export type Tool =
 
 export const DEFAULT_STROKE: StrokeStyle = { type: 'solid' }
 export const DEFAULT_LINE_SPACING = 1.25
+/** Handwriting needs more room for tails and accents. */
+export const HANDWRITING_LINE_SPACING = 1.35
+
+export const DEFAULT_MESSINESS = 0.5
+
+export const defaultLineSpacing = (font: HersheyFontId): number =>
+  font === 'handwriting' ? HANDWRITING_LINE_SPACING : DEFAULT_LINE_SPACING
 
 export function isFillable(object: Drawable): object is FillableDrawable {
   return object.type === 'circle' || object.type === 'rectangle' || object.type === 'polygon'

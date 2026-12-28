@@ -326,13 +326,23 @@ body {
 /* Artistic total duration */
 
 .plot-duration-display {
-  position: relative;
-  margin-top: 0.55rem;
+  width: 100%;
+  cursor: pointer;
+  transition: transform 0.08s, box-shadow 0.08s, background 0.12s;
   padding: 0.45rem 0.5rem 0.55rem;
   border: 2px solid var(--ink);
   background: var(--paper);
   box-shadow: var(--shadow-sm);
   text-align: center;
+}
+
+.plot-duration-display:hover {
+  background: var(--paper-dark);
+}
+
+.plot-duration-display:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
 }
 
 .plot-duration-eyebrow {
@@ -356,16 +366,11 @@ body {
   line-height: 1.1;
 }
 
-.plot-duration-rule {
+.plot-duration-action {
   display: block;
-  margin: 0.35rem auto 0;
-  width: 2.5rem;
-  height: 3px;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--accent) 0 4px,
-    transparent 4px 7px
-  );
+  margin-top: 0.25rem;
+  font-size: 0.7rem;
+  color: var(--ink-muted);
 }
 
 /* Plot sidebar (left toolbar) */
@@ -414,10 +419,6 @@ body {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-}
-
-.plot-duration-display--sidebar {
-  margin-top: 0;
 }
 
 .plot-sidebar-export {

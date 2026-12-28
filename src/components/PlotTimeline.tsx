@@ -16,7 +16,7 @@ function shortBlockLabel(layer: PlotPreviewLayer): string {
 }
 
 export function PlotTimeline() {
-  const { preview, scrubTimeSec, setScrubTimeSec, activeLayerId, selectLayer } = usePlotPlayback()
+  const { preview, scrubTimeSec, setScrubTimeSec, activeLayerId } = usePlotPlayback()
   const trackRef = useRef<HTMLDivElement>(null)
   const [trackWidth, setTrackWidth] = useState(0)
   const dragging = useRef(false)
@@ -47,7 +47,7 @@ export function PlotTimeline() {
   )
 
   const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('.plot-timeline-block')) return
+    if (e.button !== 0) return
     dragging.current = true
     e.currentTarget.setPointerCapture(e.pointerId)
     seekFromClientX(e.clientX)
@@ -99,21 +99,16 @@ export function PlotTimeline() {
           const isPast = scrubTimeSec >= layer.endSec - 0.001
 
           return (
-            <button
+            <div
               key={layer.id}
-              type="button"
               className={`plot-timeline-block ${isActive ? 'active' : ''} ${isPast ? 'past' : 'future'}`}
               style={{ width: `${widthPct}%`, flex: '0 0 auto' }}
               title={layer.label}
-              onClick={(e) => {
-                e.stopPropagation()
-                selectLayer(layer)
-              }}
             >
               {showLabel && (
                 <span className="plot-timeline-block-label">{shortBlockLabel(layer)}</span>
               )}
-            </button>
+            </div>
           )
         })}
         <button
