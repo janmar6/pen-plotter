@@ -55,6 +55,9 @@ Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each a
 - [x] Ribbons: sheets of lines that bunch, twist and cross.
 - [x] Flow field.
 - [x] More patterns: contours, moiré, lenses, woven tiles, spirograph, pendulum.
+- [x] Patterns from inspiration pictures: plant, circuit, dot screen.
+- [x] Real Minecraft structures (Structure tool): villages, houses, ruined portals, temples, bastions, end cities, end island, outposts, shipwrecks, SkyBlock.
+- [ ] Several pens in one drawing (the dot screen picture uses three colours).
 - [x] Plot patterns in the order they're generated, without shortening travel.
 - [x] Full-page generator (Pattern tool); double-click to edit.
 - [ ] Use the patterns as shape fills too.

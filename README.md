@@ -11,6 +11,7 @@ Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounte
 - **Vector drawing tools** — lines, circles, rectangles, polygons, freehand, and text set in Hershey stroke fonts (the single-stroke fonts pen plotters need)
 - **Fill patterns** — hatch, dots, and other pen-plottable fills inside closed shapes
 - **PNG import** — convert a photo into line art (edge extraction) or a halftone-style grid (circles, scribble, hatch), with interactive threshold/contrast controls and a brush to mask areas in or out
+- **Minecraft structures** — isometric drawings of villages, temples, bastions, end cities and more. Layouts are read in the browser from Mojang's download server and the [Minecraft Wiki](https://minecraft.wiki); no game files are included. Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft
 - **Grid snap** — optional snapping on move/resize, toggle with `G`
 - **Page rotation** — rotate the whole paper (and its contents) 90° at a time from the Canvas menu
 - **Plot preview** — see the actual toolpath (draw vs. travel moves) before sending anything to the machine, with an estimated plot time

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultPattern, generatePattern, PATTERN_KINDS } from '../generative-patterns'
+import { defaultPattern, generatePattern, PATTERN_KINDS, PATTERNS } from '../generative-patterns'
 
 describe('generative patterns', () => {
   for (const kind of PATTERN_KINDS) {
@@ -10,6 +10,21 @@ describe('generative patterns', () => {
         expect(paths.flat().length).toBeGreaterThan(1000)
         for (const p of paths.flat()) {
           expect(p.x >= -1e-6 && p.x <= 120 + 1e-6 && p.y >= -1e-6 && p.y <= 180 + 1e-6).toBe(true)
+        }
+      }
+    })
+
+    it(`${kind} copes with every slider at its lowest and highest`, () => {
+      for (const { key, min, max } of PATTERNS[kind].params) {
+        for (const value of [min, max]) {
+          const settings = defaultPattern(kind, 3)
+          settings.values[key] = value
+          const points = generatePattern(settings, 90, 120).flat()
+          expect(points.length, `${key} = ${value}`).toBeGreaterThan(1)
+          const outside = points.filter(
+            (p) => !(p.x >= -1e-6 && p.x <= 90 + 1e-6 && p.y >= -1e-6 && p.y <= 120 + 1e-6),
+          )
+          expect(outside, `${key} = ${value}`).toEqual([])
         }
       }
     })

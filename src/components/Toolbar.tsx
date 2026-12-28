@@ -71,6 +71,7 @@ type ToolbarProps = {
   onEditText?: (id: string, position: { x: number; y: number }, content: string, fontSize: number) => void
   onImportPng?: (file: File) => void
   onOpenPatterns?: () => void
+  onOpenStructures?: () => void
   onOpenHandwriting?: () => void
   onOpenNotebookGenerator?: () => void
   onOpenDotCalibration?: () => void
@@ -84,6 +85,7 @@ export function Toolbar({
   onEditText,
   onImportPng,
   onOpenPatterns,
+  onOpenStructures,
   onOpenHandwriting,
   onOpenNotebookGenerator,
   onOpenDotCalibration,
@@ -172,6 +174,15 @@ export function Toolbar({
             >
               <span className="tool-icon">≋</span>
               <span className="tool-label">Pattern</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="Draw villages, temples and other Minecraft structures"
+              onClick={() => onOpenStructures?.()}
+            >
+              <span className="tool-icon">⬢</span>
+              <span className="tool-label">Structure</span>
             </button>
             <button
               type="button"

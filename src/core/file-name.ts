@@ -1,5 +1,6 @@
 import { PATTERNS } from './generative-patterns'
 import type { Drawable, Scene } from './scene-model'
+import { STRUCTURES } from './structures/kinds'
 
 const MAX_LENGTH = 50
 const MAX_PARTS = 3
@@ -21,6 +22,7 @@ function describe(object: Drawable): string {
   switch (object.type) {
     case 'lineArt':
       if (object.pattern) return PATTERNS[object.pattern.kind]?.label.toLowerCase() ?? 'pattern'
+      if (object.structure) return STRUCTURES[object.structure.kind]?.label.toLowerCase() ?? 'structure'
       return object.source?.name ?? 'image'
     case 'pixelGrid':
       return object.source?.name ?? 'image'

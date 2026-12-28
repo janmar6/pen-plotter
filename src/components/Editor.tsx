@@ -29,6 +29,7 @@ import { ESTONIAN_MONTHS, generateNotebookPage } from '@/core/notebook-generator
 import { generateDotCalibrationChart, type DotCalibrationOptions } from '@/core/dot-calibration'
 import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
 import { PATTERNS } from '@/core/generative-patterns'
+import { STRUCTURES } from '@/core/structures/kinds'
 import { suggestFileName } from '@/core/file-name'
 import { loadHandwritingFont } from '@/core/handwriting-font'
 import { handwritingMetrics } from '@/core/handwriting-text'
@@ -45,6 +46,7 @@ import { NotebookGeneratorDialog } from './NotebookGeneratorDialog'
 import { PngImportDialog, type PngImportPayload } from './PngImportDialog'
 import { HandwritingDialog } from './HandwritingDialog'
 import { PatternDialog } from './PatternDialog'
+import { StructureDialog } from './StructureDialog'
 import { SaveFileDialog } from './SaveFileDialog'
 import { TextDialog, type TextDialogState } from './TextDialog'
 import { Toolbar } from './Toolbar'
@@ -61,6 +63,7 @@ export function Editor() {
   const [saveDialog, setSaveDialog] = useState<'project' | 'gcode' | null>(null)
   const [handwritingOpen, setHandwritingOpen] = useState(false)
   const [patternDialog, setPatternDialog] = useState<{ editObject?: LineArt } | null>(null)
+  const [structureDialog, setStructureDialog] = useState<{ editObject?: LineArt } | null>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
   const [notebookDialogOpen, setNotebookDialogOpen] = useState(false)
   const [dotCalibrationDialogOpen, setDotCalibrationDialogOpen] = useState(false)
@@ -78,6 +81,7 @@ export function Editor() {
     textDialog !== null ||
     saveDialog !== null ||
     patternDialog !== null ||
+    structureDialog !== null ||
     handwritingOpen ||
     pngDialog !== null ||
     notebookDialogOpen ||
@@ -252,6 +256,7 @@ export function Editor() {
       if (editId) updateObject(editId, { ...art, turnedDeg: undefined })
       else addObject(art)
       setPatternDialog(null)
+      setStructureDialog(null)
     },
     [],
   )
@@ -263,6 +268,7 @@ export function Editor() {
 
   const handleLineArtEdit = useCallback((art: LineArt) => {
     if (art.pattern && art.pattern.kind in PATTERNS) setPatternDialog({ editObject: art })
+    else if (art.structure && art.structure.kind in STRUCTURES) setStructureDialog({ editObject: art })
     else if (art.source) setPngDialog({ mode: 'edit', object: art })
   }, [])
 
@@ -311,6 +317,7 @@ export function Editor() {
         onEditText={handleTextEdit}
         onImportPng={openImageImport}
         onOpenPatterns={() => setPatternDialog({})}
+        onOpenStructures={() => setStructureDialog({})}
         onOpenHandwriting={() => setHandwritingOpen(true)}
         onOpenNotebookGenerator={() => setNotebookDialogOpen(true)}
         onOpenDotCalibration={() => setDotCalibrationDialogOpen(true)}
@@ -366,6 +373,13 @@ export function Editor() {
           editObject={patternDialog.editObject}
           onGenerate={handlePatternGenerate}
           onCancel={() => setPatternDialog(null)}
+        />
+      )}
+      {structureDialog && (
+        <StructureDialog
+          editObject={structureDialog.editObject}
+          onGenerate={handlePatternGenerate}
+          onCancel={() => setStructureDialog(null)}
         />
       )}
       {saveDialog && (

@@ -13,6 +13,7 @@ import { planStrokes } from './stroke-planner'
 import type { Drawable, Scene } from './scene-model'
 import { PATTERNS } from './generative-patterns'
 import type { FillPatternId } from './fill-patterns'
+import { STRUCTURES } from './structures/kinds'
 import { computeMoveTimings, type MoveTiming } from './plot-timing'
 
 export type PreviewSegment = {
@@ -123,6 +124,7 @@ function baseObjectLabel(object: Drawable): string {
     case 'pixelGrid':
       return 'Imported image'
     case 'lineArt':
+      if (object.structure) return STRUCTURES[object.structure.kind]?.label ?? 'Structure'
       return object.pattern
         ? `Pattern · ${PATTERNS[object.pattern.kind]?.label ?? 'custom'}`
         : 'Imported image · line art'
@@ -221,7 +223,7 @@ export function compileSceneToPreviewPlan(
     // Patterns are more fun to watch when they grow line by line, so travel isn't shortened.
     // Handwriting is written letter by letter, the way a person would.
     const keepsOrder =
-      (object.type === 'lineArt' && object.pattern != null) ||
+      (object.type === 'lineArt' && (object.pattern != null || object.structure != null)) ||
       (object.type === 'text' && object.fontFamily === 'handwriting')
     const roleGroups = groupTaggedByRole(tagged)
     const roles = [...roleGroups.keys()].sort(
