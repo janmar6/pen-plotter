@@ -32,7 +32,7 @@ function isDimensionInputTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && !!target.closest('.dimension-input')
 }
 
-export function handleKeyboardShortcut(e: KeyboardEvent, options: ShortcutOptions = {}): void {
+function handleKeyboardShortcut(e: KeyboardEvent, options: ShortcutOptions = {}): void {
   const typing = isTextEntryTarget(e.target)
 
   if (e.key === 'Escape') {

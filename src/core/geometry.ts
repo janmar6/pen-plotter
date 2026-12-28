@@ -17,7 +17,8 @@ export function getShapeNodePosition(object: Drawable): Point {
     return { x: object.x + object.width / 2, y: object.y + object.height / 2 }
   }
   if (object.type === 'text') {
-    return { x: object.position.x, y: object.position.y }
+    const { left, top, rotation } = textFrame(object)
+    return fromTextFrame({ x: left, y: top }, rotation)
   }
   // Polygon/polyline points are stored in world mm — group stays at origin.
   return { x: 0, y: 0 }
@@ -67,54 +68,109 @@ export function rectangleFromNodeTransform(
 export function textFromNodeLocalTransform(
   paths: Point[][],
   baseFontSize: number,
+  wrapWidth: number | undefined,
   nodeTransform: { point: (p: Point) => Point; decompose: () => { scaleX: number } },
-): Pick<TextObject, 'position' | 'fontSize' | 'paths'> {
+): Pick<TextObject, 'position' | 'fontSize' | 'wrapWidth' | 'paths'> {
   const scale = Math.abs(nodeTransform.decompose().scaleX)
   const newPaths = paths.map((path) => path.map((p) => nodeTransform.point(p)))
   const allPts = newPaths.flat()
   const minX = Math.min(...allPts.map((p) => p.x))
   const minY = Math.min(...allPts.map((p) => p.y))
 
+  const fontSize = Math.round(baseFontSize * scale * 10) / 10
+
   return {
     position: { x: minX, y: minY },
-    fontSize: Math.round(baseFontSize * scale * 10) / 10,
+    fontSize,
+    // Scaled exactly like the font, so the lines keep breaking in the same places.
+    ...(wrapWidth === undefined ? {} : { wrapWidth: (wrapWidth * fontSize) / baseFontSize }),
     paths: newPaths.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
   }
 }
 
-/** Re-centers freshly laid-out (unrotated) text paths and re-applies a previously baked-in rotation. */
-export function applyBakedTextRotation(
-  paths: Point[][],
-  rotationDeg: number,
-): { position: Point; paths: Point[][] } {
-  if (!rotationDeg) {
-    const allPts = paths.flat()
-    const minX = Math.min(...allPts.map((p) => p.x))
-    const minY = Math.min(...allPts.map((p) => p.y))
-    return {
-      position: { x: minX, y: minY },
-      paths: paths.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
+const turn = (p: Point, deg: number): Point => {
+  const rad = (deg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }
+}
+
+/**
+ * The box around text, measured along the text's own direction. Turning a point of it
+ * by `rotation` around the page origin gives its place on the page.
+ */
+export type TextFrame = { left: number; top: number; width: number; height: number; rotation: number }
+
+export function textFrame(text: TextObject): TextFrame {
+  const rotation = text.rotation ?? 0
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const path of text.paths) {
+    for (const p of path) {
+      const q = turn({ x: p.x + text.position.x, y: p.y + text.position.y }, -rotation)
+      left = Math.min(left, q.x)
+      right = Math.max(right, q.x)
+      top = Math.min(top, q.y)
+      bottom = Math.max(bottom, q.y)
     }
   }
-
-  const allPts = paths.flat()
-  const minX = Math.min(...allPts.map((p) => p.x))
-  const maxX = Math.max(...allPts.map((p) => p.x))
-  const minY = Math.min(...allPts.map((p) => p.y))
-  const maxY = Math.max(...allPts.map((p) => p.y))
-  const center = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 }
-
-  const rotated = paths.map((path) => transformPoints(path, center, rotationDeg, 1, 1))
-  const allPts2 = rotated.flat()
-  const minX2 = Math.min(...allPts2.map((p) => p.x))
-  const minY2 = Math.min(...allPts2.map((p) => p.y))
+  if (!Number.isFinite(left)) {
+    const q = turn(text.position, -rotation)
+    return { left: q.x, top: q.y, width: text.wrapWidth ?? 0, height: 0, rotation }
+  }
   return {
-    position: { x: minX2, y: minY2 },
-    paths: rotated.map((path) => path.map((p) => ({ x: p.x - minX2, y: p.y - minY2 }))),
+    left,
+    top,
+    width: Math.max(right - left, text.wrapWidth ?? 0),
+    height: bottom - top,
+    rotation,
+  }
+}
+
+/** A point on the page, measured along the text's own direction. */
+export const toTextFrame = (p: Point, rotation: number): Point => turn(p, -rotation)
+export const fromTextFrame = (p: Point, rotation: number): Point => turn(p, rotation)
+
+/** Text paths as they are inside its box: upright, from the box's top left corner. */
+export function textLocalPaths(text: TextObject): Point[][] {
+  const { left, top, rotation } = textFrame(text)
+  return text.paths.map((path) =>
+    path.map((p) => {
+      const q = toTextFrame({ x: p.x + text.position.x, y: p.y + text.position.y }, rotation)
+      return { x: q.x - left, y: q.y - top }
+    }),
+  )
+}
+
+/** New, unturned paths for existing text, kept where the text's box already is on the page. */
+export function relayoutText(
+  text: TextObject,
+  rawPaths: Point[][],
+  corner: { left: number; top: number } = textFrame(text),
+): { position: Point; paths: Point[][] } {
+  const all = rawPaths.flat()
+  if (all.length === 0) return { position: text.position, paths: [] }
+  const min = (points: Point[], axis: 'x' | 'y') =>
+    points.reduce((low, p) => Math.min(low, p[axis]), Infinity)
+  const dx = corner.left - min(all, 'x')
+  const dy = corner.top - min(all, 'y')
+  const placed = rawPaths.map((path) =>
+    path.map((p) => turn({ x: p.x + dx, y: p.y + dy }, text.rotation ?? 0)),
+  )
+  const position = { x: min(placed.flat(), 'x'), y: min(placed.flat(), 'y') }
+  return {
+    position,
+    paths: placed.map((path) => path.map((p) => ({ x: p.x - position.x, y: p.y - position.y }))),
   }
 }
 
 export function getObjectPivot(object: Drawable): Point {
+  if (object.type === 'text') {
+    const { left, top, width, height, rotation } = textFrame(object)
+    return fromTextFrame({ x: left + width / 2, y: top + height / 2 }, rotation)
+  }
   const bounds = getObjectBounds(object)
   if (!bounds) return { x: 0, y: 0 }
   return {
@@ -124,12 +180,15 @@ export function getObjectPivot(object: Drawable): Point {
 }
 
 export function getRotationHandleAnchor(object: Drawable, offsetMm = 8): Point | null {
-  if (object.type === 'rectangle') {
-    const cx = object.x + object.width / 2
-    const cy = object.y + object.height / 2
-    const hw = Math.abs(object.width) / 2
-    const hh = Math.abs(object.height) / 2
-    const rad = (object.rotation * Math.PI) / 180
+  if (object.type === 'rectangle' || object.type === 'text') {
+    const box = object.type === 'text' ? textFrame(object) : object
+    const { x: cx, y: cy } =
+      object.type === 'text'
+        ? getObjectPivot(object)
+        : { x: object.x + object.width / 2, y: object.y + object.height / 2 }
+    const hw = Math.abs(box.width) / 2
+    const hh = Math.abs(box.height) / 2
+    const rad = (box.rotation * Math.PI) / 180
     const cos = Math.cos(rad)
     const sin = Math.sin(rad)
     const cornerX = cx + hw * cos + hh * sin
@@ -186,12 +245,15 @@ export function applyRotationDelta(
       return {
         position: { x: minX, y: minY },
         paths: rotated.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
-        rotation: (((object.rotation ?? 0) + deltaDeg) % 360 + 360) % 360,
+        rotation: normalizeDegrees((object.rotation ?? 0) + deltaDeg),
       }
     }
     case 'polyline':
     case 'polygon':
-      return { points: transformPoints(object.points, pivot, deltaDeg, 1, 1) }
+      return {
+        points: transformPoints(object.points, pivot, deltaDeg, 1, 1),
+        turnedDeg: normalizeDegrees(getObjectRotation(object) + deltaDeg),
+      }
     case 'pixelGrid': {
       const [origin] = transformPoints([{ x: object.x, y: object.y }], pivot, deltaDeg, 1, 1)
       return { x: origin.x, y: origin.y }
@@ -207,6 +269,7 @@ export function applyRotationDelta(
       return {
         x: minX,
         y: minY,
+        turnedDeg: normalizeDegrees(getObjectRotation(object) + deltaDeg),
         paths: rotated.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
       }
     }
@@ -215,8 +278,21 @@ export function applyRotationDelta(
   }
 }
 
+const normalizeDegrees = (deg: number): number => ((deg % 360) + 360) % 360
+
 export function getObjectRotation(object: Drawable): number {
-  return object.type === 'rectangle' ? object.rotation : 0
+  switch (object.type) {
+    case 'rectangle':
+      return object.rotation
+    case 'text':
+      return object.rotation ?? 0
+    case 'polyline':
+    case 'polygon':
+    case 'lineArt':
+      return object.turnedDeg ?? 0
+    default:
+      return 0
+  }
 }
 
 export function paperSizeForRotation(
@@ -473,6 +549,7 @@ export function transformObject(
         ...object,
         position: { x: minX, y: minY },
         fontSize: object.fontSize * avgScale,
+        ...(object.wrapWidth === undefined ? {} : { wrapWidth: object.wrapWidth * avgScale }),
         paths: newPaths.map((path) =>
           path.map((p) => ({ x: p.x - minX, y: p.y - minY })),
         ),

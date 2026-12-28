@@ -80,7 +80,7 @@ function normalizeLoadedObject(value: Drawable): Drawable {
 }
 
 function isHersheyFontId(value: string): value is HersheyFontId {
-  return value === 'sans' || value === 'script' || value === 'mono'
+  return value === 'sans' || value === 'script' || value === 'mono' || value === 'handwriting'
 }
 
 function isValidDrawable(value: unknown): value is Drawable {

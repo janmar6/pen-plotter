@@ -5,6 +5,7 @@ import {
   DEFAULT_PATTERN_SIZE_MM,
   type FillPatternId,
 } from '@/core/fill-patterns'
+import { loadHandwritingFont } from '@/core/handwriting-font'
 import { HERSHEY_FONTS } from '@/fonts/hershey'
 import {
   isFillable,
@@ -25,6 +26,8 @@ import {
   setPatternCircleSize,
   setPatternDotSize,
   updateTextFont,
+  varyHandwriting,
+  removeTextWrap,
   updateTextFontSize,
   setPatternSize,
   setTool,
@@ -163,7 +166,7 @@ export function Toolbar({
             <button
               type="button"
               className="tool-btn"
-              title="Print a sheet for sampling your handwriting"
+              title="Turn your handwriting into pen strokes"
               onClick={() => onOpenHandwriting?.()}
             >
               <span className="tool-icon">ℓ</span>
@@ -209,7 +212,7 @@ export function Toolbar({
       {!previewOpen && (
         (tool === 'text' || selectedText) && (
           <section className="toolbar-section toolbar-group-section">
-            <h2>Text (Hershey)</h2>
+            <h2>Text</h2>
             <div className="toolbar-fields">
               <div className="toolbar-field">
                 <span className="toolbar-field-label">Font</span>
@@ -227,7 +230,20 @@ export function Toolbar({
                       {f.label}
                     </option>
                   ))}
+                  {(displayFont === 'handwriting' || loadHandwritingFont()) && (
+                    <option value="handwriting">My handwriting</option>
+                  )}
                 </select>
+                {selectedText?.fontFamily === 'handwriting' && (
+                  <button
+                    type="button"
+                    className="png-compare-toggle"
+                    title="Write it again with other versions of your letters"
+                    onClick={() => varyHandwriting(selectedText.id)}
+                  >
+                    New variation
+                  </button>
+                )}
               </div>
               <SliderRow
                 label="Font size (mm)"
@@ -260,7 +276,20 @@ export function Toolbar({
                 }}
                 format={(v) => v.toFixed(2)}
               />
-              <p className="hint hint-flush">Click canvas to place · Double-click text to edit</p>
+              {selectedText?.wrapWidth !== undefined && (
+                <button
+                  type="button"
+                  className="png-compare-toggle"
+                  onClick={() => removeTextWrap(selectedText.id)}
+                >
+                  Stop wrapping
+                </button>
+              )}
+              <p className="hint hint-flush">
+                {selectedText
+                  ? 'Drag a side to wrap · Drag a corner to resize · Double-click to edit'
+                  : 'Click canvas to place · Double-click text to edit'}
+              </p>
             </div>
           </section>
         )

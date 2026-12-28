@@ -34,9 +34,12 @@ Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each a
 
 ## Realistic handwriting
 
-- [ ] Generator: several variants per letter, joined letters, and natural drift in baseline, slant, size and spacing.
+- [x] Write with it: "My handwriting" font in the Text tool, with varied letters, measured spacing and natural drift.
+- [x] Wrap text by dragging the sides of its box; corners still scale it.
+- [ ] Joined letters, for people who write that way.
 - [x] Printable sample sheet (Writing tool), with corner markers for lining up the photo.
-- [ ] Capture pipeline: photo of the sheet → cleaned-up letters → centreline strokes → personal font.
+- [x] Read photos of the sheet into pen strokes, review the letters, and save them as a personal font.
+- [ ] Keep handwriting outside the browser too (export and import a file).
 - [ ] Match the sample closely, including spacing and letter joins.
 - [ ] Other people's handwriting: use with their permission.
 

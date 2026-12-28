@@ -1,8 +1,13 @@
+import { loadHandwritingFont } from '@/core/handwriting-font'
+import { handwritingToPaths } from '@/core/handwriting-text'
 import type { Point } from '@/core/scene-model'
+import { wrapLines, type CharBox } from '@/core/text-wrap'
 import { DEFAULT_LINE_SPACING } from '@/core/scene-model'
 import { FUTURAL_B64, ROWMANS_B64, SCRIPTS_B64 } from './hershey-font-data'
 
-export type HersheyFontId = 'sans' | 'script' | 'mono'
+type BuiltInFontId = 'sans' | 'script' | 'mono'
+/** 'handwriting' is the user's own, read from their photos. */
+export type HersheyFontId = BuiltInFontId | 'handwriting'
 
 export const HERSHEY_FONTS: { id: HersheyFontId; label: string }[] = [
   { id: 'sans', label: 'Sans (regular)' },
@@ -10,7 +15,7 @@ export const HERSHEY_FONTS: { id: HersheyFontId; label: string }[] = [
   { id: 'mono', label: 'Monospace' },
 ]
 
-export const DEFAULT_HERSHEY_FONT: HersheyFontId = 'sans'
+export const DEFAULT_HERSHEY_FONT: BuiltInFontId = 'sans'
 
 type CharacterDescriptor = {
   left: number
@@ -26,6 +31,8 @@ type FontTable = {
 
 /** Nominal cap height in Hershey font units — same scale for every line. */
 const HERSHEY_CAP_HEIGHT = 21
+/** How far capitals reach below the font's own zero line. */
+const HERSHEY_BASELINE = 9
 
 const FAT_OFFSET_RATIO = 0.055
 const MIN_FAT_OFFSET_MM = 0.25
@@ -137,7 +144,7 @@ function loadFontTable(b64: string, monospace = false): FontTable {
   return { glyphs, monospace, cellWidth }
 }
 
-const FONT_TABLES: Record<HersheyFontId, FontTable> = {
+const FONT_TABLES: Record<BuiltInFontId, FontTable> = {
   sans: loadFontTable(FUTURAL_B64),
   script: loadFontTable(SCRIPTS_B64),
   mono: loadFontTable(ROWMANS_B64, true),
@@ -180,27 +187,22 @@ function stringToPaths(string: string, table: FontTable): [number, number][][] {
   return paths
 }
 
-function lineToPaths(line: string, fontSize: number, table: FontTable): Point[][] {
-  if (!line) return []
-
-  const paths = stringToPaths(line, table)
-  const scale = fontSize / HERSHEY_CAP_HEIGHT
-
-  let minY = Infinity
+/** Height of the tallest part of a line; the first line's top becomes y = 0. */
+function lineTop(line: string, table: FontTable): number {
   let maxY = -Infinity
-  for (const path of paths) {
-    for (const [_, y] of path) {
-      minY = Math.min(minY, y)
-      maxY = Math.max(maxY, y)
-    }
+  for (const path of stringToPaths(line, table)) {
+    for (const [_, y] of path) maxY = Math.max(maxY, y)
   }
-  const flipY = maxY
+  return Number.isFinite(maxY) ? maxY : HERSHEY_CAP_HEIGHT - HERSHEY_BASELINE
+}
 
-  return paths
+function lineToPaths(line: string, fontSize: number, table: FontTable, top: number): Point[][] {
+  const scale = fontSize / HERSHEY_CAP_HEIGHT
+  return stringToPaths(line, table)
     .map((path) =>
       path.map(([x, y]) => ({
         x: x * scale,
-        y: (flipY - y) * scale,
+        y: (top - y) * scale,
       })),
     )
     .filter((path) => path.length >= 2)
@@ -237,22 +239,72 @@ function fattenPaths(paths: Point[][], fontSize: number): Point[][] {
   return [...paths, ...second]
 }
 
+const tableFor = (font: HersheyFontId): FontTable =>
+  FONT_TABLES[font as BuiltInFontId] ?? FONT_TABLES.sans
+
+/** A sans character resting on y = 0, for symbols missing from someone's handwriting. */
+function plainGlyph(char: string, capHeight: number) {
+  const scale = capHeight / HERSHEY_CAP_HEIGHT
+  const strokes = stringToPaths(char, FONT_TABLES.sans)
+    .filter((path) => path.length > 0)
+    .map((path) => path.map(([x, y]) => ({ x: x * scale, y: -(y + HERSHEY_BASELINE) * scale })))
+  if (strokes.length === 0) return null
+  const xs = strokes.flat().map((p) => p.x)
+  const left = Math.min(...xs)
+  return {
+    width: Math.max(...xs) - left,
+    strokes: strokes.map((s) => s.map((p) => ({ x: p.x - left, y: p.y }))),
+  }
+}
+
+function wrapPlainText(text: string, table: FontTable, maxWidth: number): string[] {
+  const chars = text.split('').map((char): CharBox => {
+    const glyph = glyphForChar(table, resolveChar(char).base)
+    const xs = glyph.penCommands.flat().map(([x]) => x - glyph.left)
+    return {
+      char,
+      inkStart: xs.length > 0 ? Math.min(...xs) : 0,
+      inkEnd: xs.length > 0 ? Math.max(...xs) : 0,
+      advance: advanceForGlyph(table, glyph),
+    }
+  })
+  return wrapLines(chars, maxWidth).map((line) => line.map((i) => chars[i].char).join(''))
+}
+
 export function textToPaths(
   text: string,
   fontSize: number,
   lineSpacing = DEFAULT_LINE_SPACING,
   fat = false,
   font: HersheyFontId = DEFAULT_HERSHEY_FONT,
+  /** Only for handwriting: which natural variation to use. */
+  seed = 0,
+  /** Start a new line when the text gets wider than this, mm. */
+  wrapWidth?: number,
 ): Point[][] {
   if (!text) return []
 
-  const table = FONT_TABLES[font] ?? FONT_TABLES.sans
-  const lines = text.split('\n')
+  const handwriting = font === 'handwriting' ? loadHandwritingFont() : null
+  if (handwriting) {
+    const paths = handwritingToPaths(text, handwriting, {
+      fontSize,
+      lineSpacing,
+      seed,
+      wrapWidth,
+      fallback: plainGlyph,
+    })
+    return fat ? fattenPaths(paths, fontSize) : paths
+  }
+
+  const table = tableFor(font)
+  const scale = fontSize / HERSHEY_CAP_HEIGHT
+  const lines = wrapWidth === undefined ? text.split('\n') : wrapPlainText(text, table, wrapWidth / scale)
+  const top = lineTop(lines[0], table)
   const leading = fontSize * lineSpacing
   const allPaths: Point[][] = []
 
   for (let i = 0; i < lines.length; i++) {
-    const linePaths = lineToPaths(lines[i], fontSize, table)
+    const linePaths = lineToPaths(lines[i], fontSize, table, top)
     const yOffset = i * leading
     for (const path of linePaths) {
       allPaths.push(path.map((p) => ({ x: p.x, y: p.y + yOffset })))
@@ -264,7 +316,7 @@ export function textToPaths(
 
 export function estimateTextWidth(text: string, fontSize: number, font: HersheyFontId = DEFAULT_HERSHEY_FONT): number {
   if (!text) return 0
-  const table = FONT_TABLES[font] ?? FONT_TABLES.sans
+  const table = tableFor(font)
   const scale = fontSize / HERSHEY_CAP_HEIGHT
   let width = 0
   for (const ch of text.split('\n')[0] ?? '') {

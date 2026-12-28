@@ -219,7 +219,10 @@ export function compileSceneToPreviewPlan(
     if (tagged.length === 0) continue
 
     // Patterns are more fun to watch when they grow line by line, so travel isn't shortened.
-    const keepsOrder = object.type === 'lineArt' && object.pattern != null
+    // Handwriting is written letter by letter, the way a person would.
+    const keepsOrder =
+      (object.type === 'lineArt' && object.pattern != null) ||
+      (object.type === 'text' && object.fontFamily === 'handwriting')
     const roleGroups = groupTaggedByRole(tagged)
     const roles = [...roleGroups.keys()].sort(
       (a, b) => roleSortKey(a) - roleSortKey(b),

@@ -77,8 +77,8 @@ export function TextDialog({
         <h3>{state.mode === 'edit' ? 'Edit text' : 'Place text'}</h3>
         <p className="text-dialog-pos">
           {state.mode === 'edit'
-            ? `Hershey ${displayFontSize}mm · Enter for new lines · Ctrl+Enter to update`
-            : `Position: ${state.position.x.toFixed(1)}, ${state.position.y.toFixed(1)} mm · Hershey ${displayFontSize}mm · Ctrl+Enter to place`}
+            ? `${displayFontSize} mm · Enter for new lines · Ctrl+Enter to update`
+            : `Position: ${state.position.x.toFixed(1)}, ${state.position.y.toFixed(1)} mm · Size ${displayFontSize} mm · Ctrl+Enter to place`}
         </p>
         <textarea
           ref={inputRef}

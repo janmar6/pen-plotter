@@ -18,6 +18,8 @@ export const MIN_FONT_SIZE_MM = 2
 export type DrawableBase = {
   id: string
   stroke: StrokeStyle
+  /** How far a shape without its own `rotation` has been turned, so Ctrl can snap to its original angles. */
+  turnedDeg?: number
 }
 
 export type Line = DrawableBase & {
@@ -66,6 +68,10 @@ export type TextObject = DrawableBase & {
   /** Extra parallel stroke for emphasis (on top of duplex/bold fonts). */
   fat: boolean
   paths: Point[][]
+  /** Width of the box the text wraps in, mm. Without it, lines only end where the user ended them. */
+  wrapWidth?: number
+  /** Which natural variation to use when the font is the user's handwriting. */
+  seed?: number
   /** Cumulative rotation (deg) baked into `paths` — tracked so re-laying-out text (font/size/content changes) can re-apply it instead of resetting to 0. */
   rotation?: number
 }

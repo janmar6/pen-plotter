@@ -16,10 +16,11 @@ import {
   snapRotation,
   snapToGrid,
   textFromNodeLocalTransform,
+  textLocalPaths,
 } from '@/core/geometry'
 import type { Drawable, LineArt, PixelGrid, Point, Rectangle } from '@/core/scene-model'
 import { useEditorStore } from '@/hooks/useEditorStore'
-import { handleKeyboardShortcut, useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
+import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
 import {
   addObject,
   getDefaultFill,
@@ -44,6 +45,7 @@ import { InlineLineDimension } from './InlineLineDimension'
 import { InlineRectangleDimension } from './InlineRectangleDimension'
 import { RotationHandle } from './RotationHandle'
 import { ShapeHandles } from './ShapeHandles'
+import { TextWrapHandles } from './TextWrapHandles'
 import { useColorScheme } from '@/hooks/useColorScheme'
 
 type Props = {
@@ -273,7 +275,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         if (obj.type === 'rectangle') {
           node.rotation(obj.rotation)
         } else if (obj.type === 'text') {
-          node.rotation(0)
+          node.rotation(obj.rotation ?? 0)
         }
       }
     })
@@ -544,8 +546,8 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
       node.position({ x: obj.x + obj.width / 2, y: obj.y + obj.height / 2 })
       node.rotation(obj.rotation)
     } else if (obj.type === 'text') {
-      node.position({ x: obj.position.x, y: obj.position.y })
-      node.rotation(0)
+      node.position(getShapeNodePosition(obj))
+      node.rotation(obj.rotation ?? 0)
     }
 
     transformNodeStart.current = { x: node.x(), y: node.y(), rotation: node.rotation() }
@@ -610,11 +612,6 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         }
         setTransformPreview({ ...selectedObject, ...next })
       }
-      return
-    }
-
-    if (ctrlHeld && selectedObject.type === 'text') {
-      node.rotation(snapRotation(node.rotation()))
     }
   }, [ctrlHeld, selectedIds, selectedObject, gridSnapEnabled, gridSizeMm])
 
@@ -628,23 +625,21 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
     const rotation = node.rotation() - snap.rotation
 
     if (selectedObject.type === 'text') {
-      if (ctrlHeld && Math.abs(rotation) > 0.01) {
-        node.rotation(snap.rotation + snapRotation(rotation))
-      }
-      const rotationDelta = node.rotation() - snap.rotation
       const baked = textFromNodeLocalTransform(
-        selectedObject.paths,
+        textLocalPaths(selectedObject),
         selectedObject.fontSize,
+        selectedObject.wrapWidth,
         node.getTransform(),
       )
-      const newRotation = (((selectedObject.rotation ?? 0) + rotationDelta) % 360 + 360) % 360
-      node.rotation(0)
+      const newRotation = ((node.rotation() % 360) + 360) % 360
+      node.rotation(newRotation)
       node.scaleX(1)
       node.scaleY(1)
       node.offsetX(0)
       node.offsetY(0)
-      updateObjectLive(selectedObject.id, { ...baked, rotation: newRotation })
-      node.position({ x: baked.position.x, y: baked.position.y })
+      const resized = { ...selectedObject, ...baked, rotation: newRotation }
+      updateObjectLive(selectedObject.id, resized)
+      node.position(getShapeNodePosition(resized))
     } else {
       node.rotation(0)
       node.scaleX(1)
@@ -716,9 +711,6 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
       tabIndex={0}
       onMouseDown={focusCanvas}
       onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) =>
-        handleKeyboardShortcut(e.nativeEvent, { onEscape: handleEscapeCanvas })
-      }
     >
       <Stage
         ref={stageRef}
@@ -870,6 +862,13 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
                 onTransform={handleTransform}
                 onTransformEnd={handleTransformEnd}
               />
+              {tool === 'select' && !transformingId && !dimensionEdit && selectedObject?.type === 'text' && (
+                <TextWrapHandles
+                  text={selectedObject}
+                  pxPerMm={zoom * PIXELS_PER_MM}
+                  snapMm={gridSnapEnabled ? gridSizeMm : null}
+                />
+              )}
             </Group>
           </Group>
         </Layer>

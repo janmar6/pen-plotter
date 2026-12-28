@@ -2,7 +2,7 @@ import { forwardRef } from 'react'
 import { Circle, Group, Line as KonvaLine, Rect } from 'react-konva'
 import type Konva from 'konva'
 import { type FillPath, getShapeFillPaths, rectangleLocalFillPaths } from '@/core/fill-patterns'
-import { getObjectBounds } from '@/core/geometry'
+import { getShapeNodePosition, textFrame, textLocalPaths } from '@/core/geometry'
 import { expandPixelGrid } from '@/core/pixel-art'
 import type { Drawable, LineArt, PixelGrid, Point } from '@/core/scene-model'
 import { PEN_VISUAL_WIDTH } from '@/core/scene-model'
@@ -342,13 +342,13 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
     }
 
     case 'text': {
-      const bounds = getObjectBounds(object)
-      const w = bounds ? bounds.maxX - bounds.minX : 10
-      const h = bounds ? bounds.maxY - bounds.minY : 10
+      // Drawn upright inside a turned group, so the selection box turns with the text.
+      const { width: w, height: h, rotation } = textFrame(object)
+      const corner = getShapeNodePosition(object)
       return (
         <Group
           {...groupProps}
-          {...(isTransforming ? {} : { x: object.position.x, y: object.position.y })}
+          {...(isTransforming ? {} : { x: corner.x, y: corner.y, rotation })}
           onDblClick={
             interactive
               ? (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -366,7 +366,7 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
             fill="rgba(0,0,0,0.001)"
             listening={interactive}
           />
-          {object.paths.map((path, i) => (
+          {textLocalPaths(object).map((path, i) => (
             <KonvaLine
               key={i}
               points={path.flatMap((p) => [p.x, p.y])}

@@ -2,7 +2,8 @@ import { v4 as uuid } from 'uuid'
 import type { CanvasSizeId, PageRotation } from '@/core/canvas-sizes'
 import { DEFAULT_CANVAS_SIZE } from '@/core/canvas-sizes'
 import {
-  applyBakedTextRotation,
+  relayoutText,
+  textFrame,
   applyRotationDelta,
   DEFAULT_GRID_SIZE_MM,
   getObjectBounds,
@@ -14,7 +15,7 @@ import {
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
 import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_DOT_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
 import { normalizeSceneLayerOrder } from '@/core/plot-preview'
-import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool } from '@/core/scene-model'
+import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool, TextObject } from '@/core/scene-model'
 import {
   DEFAULT_FAT_TEXT,
   DEFAULT_FONT_FAMILY,
@@ -208,6 +209,33 @@ export function setFontSize(size: number) {
   notify()
 }
 
+/** Applies changes to text and lays it out again in the same place. */
+function withNewLayout(text: TextObject, changes: Partial<TextObject>): Partial<TextObject> {
+  return { ...changes, ...relayoutText(text, layoutPaths({ ...text, ...changes })) }
+}
+
+const layoutPaths = (t: TextObject) =>
+  textToPaths(t.content, t.fontSize, t.lineSpacing, t.fat, t.fontFamily, t.seed, t.wrapWidth)
+
+/** Wraps text to a new width while a side of its box is dragged. Call between beginGesture and endGesture. */
+export function dragTextWidth(original: TextObject, wrapWidth: number, side: 'left' | 'right') {
+  const paths = layoutPaths({ ...original, wrapWidth })
+  const frame = textFrame(original)
+  // Kept level by the first letter, since the tallest letter may move to another line.
+  const before = layoutPaths(original)
+  const highest = (all: Point[][]) => all.flat().reduce((y, p) => Math.min(y, p.y), Infinity)
+  const shift = before[0] && paths[0] ? paths[0][0].y - before[0][0].y : 0
+  const top = frame.top + (highest(paths) - shift) - highest(before)
+  const left = side === 'left' ? frame.left + frame.width - wrapWidth : frame.left
+  updateObjectLive(original.id, { wrapWidth, ...relayoutText(original, paths, { left, top }) })
+}
+
+export function removeTextWrap(id: string) {
+  const obj = state.scene.objects.find((o) => o.id === id)
+  if (!obj || obj.type !== 'text') return
+  updateObject(id, withNewLayout(obj, { wrapWidth: undefined }))
+}
+
 export function setTextFont(font: HersheyFontId) {
   state = { ...state, textFont: font }
   const selected = new Set(state.selectedIds)
@@ -222,9 +250,7 @@ export function setTextFont(font: HersheyFontId) {
       scene: {
         objects: state.scene.objects.map((obj) => {
           if (!ids.includes(obj.id) || obj.type !== 'text') return obj
-          const rawPaths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, obj.fat, font)
-          const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
-          return { ...obj, fontFamily: font, position, paths }
+          return { ...obj, ...withNewLayout(obj, { fontFamily: font }) }
         }),
       },
     }
@@ -234,9 +260,15 @@ export function setTextFont(font: HersheyFontId) {
 export function updateTextFont(id: string, font: HersheyFontId) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const rawPaths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, obj.fat, font)
-  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
-  updateObject(id, { fontFamily: font, position, paths })
+  updateObject(id, withNewLayout(obj, { fontFamily: font }))
+}
+
+/** Rewrites handwritten text with other versions of the letters. */
+export function varyHandwriting(id: string) {
+  const obj = state.scene.objects.find((o) => o.id === id)
+  if (!obj || obj.type !== 'text') return
+  const seed = Math.floor(Math.random() * 1_000_000)
+  updateObject(id, withNewLayout(obj, { seed }))
 }
 
 export function setLineSpacing(spacing: number) {
@@ -252,9 +284,7 @@ export function setFatText(fat: boolean) {
 export function updateTextFat(id: string, fat: boolean) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const rawPaths = textToPaths(obj.content, obj.fontSize, obj.lineSpacing, fat, obj.fontFamily)
-  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
-  updateObject(id, { fat, position, paths })
+  updateObject(id, withNewLayout(obj, { fat }))
 }
 
 export function setFillPattern(pattern: FillPatternId) {
@@ -484,17 +514,13 @@ function applyFillToSelection() {
 export function updateTextFontSize(id: string, fontSize: number) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const rawPaths = textToPaths(obj.content, fontSize, obj.lineSpacing, obj.fat, obj.fontFamily)
-  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
-  updateObject(id, { fontSize, position, paths })
+  updateObject(id, withNewLayout(obj, { fontSize }))
 }
 
 export function updateTextLineSpacing(id: string, lineSpacing: number) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const rawPaths = textToPaths(obj.content, obj.fontSize, lineSpacing, obj.fat, obj.fontFamily)
-  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
-  updateObject(id, { lineSpacing, position, paths })
+  updateObject(id, withNewLayout(obj, { lineSpacing }))
 }
 
 export function setCanvasSize(size: CanvasSizeId) {
@@ -621,9 +647,7 @@ export function updateObject(id: string, updates: Partial<Drawable>) {
 export function updateTextContent(id: string, content: string) {
   const obj = state.scene.objects.find((o) => o.id === id)
   if (!obj || obj.type !== 'text') return
-  const rawPaths = textToPaths(content, obj.fontSize, obj.lineSpacing, obj.fat, obj.fontFamily)
-  const { position, paths } = applyBakedTextRotation(rawPaths, obj.rotation ?? 0)
-  updateObject(id, { content, position, paths })
+  updateObject(id, withNewLayout(obj, { content }))
 }
 
 export function beginGesture() {

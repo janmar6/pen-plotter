@@ -16,6 +16,10 @@ import {
   clearScene,
   setCanvasSize,
   setFileName,
+  setFontSize,
+  setLineSpacing,
+  setTextFont,
+  setTool,
   updateObject,
   updateTextContent,
 } from '@/store/editor-store'
@@ -24,6 +28,8 @@ import { generateDotCalibrationChart, type DotCalibrationOptions } from '@/core/
 import { NEPTUNE4_PEN } from '@/core/gcode/machine-profiles'
 import { PATTERNS } from '@/core/generative-patterns'
 import { suggestFileName } from '@/core/file-name'
+import { loadHandwritingFont } from '@/core/handwriting-font'
+import { handwritingMetrics } from '@/core/handwriting-text'
 import { downloadProject } from '@/core/persistence'
 import { compileSceneToGcode, downloadGcode } from '@/core/plot-pipeline'
 import { DrawingCanvas } from './DrawingCanvas'
@@ -35,7 +41,7 @@ import { PreviewErrorBoundary } from './PreviewErrorBoundary'
 import { ConfirmDialog } from './ConfirmDialog'
 import { NotebookGeneratorDialog } from './NotebookGeneratorDialog'
 import { PngImportDialog, type PngImportPayload } from './PngImportDialog'
-import { HandwritingSheetDialog } from './HandwritingSheetDialog'
+import { HandwritingDialog } from './HandwritingDialog'
 import { PatternDialog } from './PatternDialog'
 import { SaveFileDialog } from './SaveFileDialog'
 import { TextDialog, type TextDialogState } from './TextDialog'
@@ -205,7 +211,8 @@ export function Editor() {
 
   const handleTextConfirmPlace = useCallback(
     (position: Point, content: string) => {
-      const paths = textToPaths(content, fontSize, lineSpacing, false, textFont)
+      const seed = Math.floor(Math.random() * 1_000_000)
+      const paths = textToPaths(content, fontSize, lineSpacing, false, textFont, seed)
       if (paths.length > 0) {
         addObject({
           type: 'text',
@@ -213,6 +220,7 @@ export function Editor() {
           position,
           fontSize,
           fontFamily: textFont,
+          ...(textFont === 'handwriting' ? { seed } : {}),
           lineSpacing,
           fat: false,
           paths,
@@ -229,7 +237,7 @@ export function Editor() {
   const handlePngImport = useCallback((payload: PngImportPayload, editId?: string) => {
     const object = payload.object
     if (editId) {
-      updateObject(editId, object)
+      updateObject(editId, { ...object, turnedDeg: undefined })
     } else {
       addObject(object)
     }
@@ -237,7 +245,7 @@ export function Editor() {
 
   const handlePatternGenerate = useCallback(
     (art: Omit<LineArt, 'id' | 'stroke'>, editId?: string) => {
-      if (editId) updateObject(editId, art)
+      if (editId) updateObject(editId, { ...art, turnedDeg: undefined })
       else addObject(art)
       setPatternDialog(null)
     },
@@ -334,7 +342,20 @@ export function Editor() {
         onConfirmEdit={handleTextConfirmEdit}
         onCancel={() => setTextDialog(null)}
       />
-      {handwritingOpen && <HandwritingSheetDialog onClose={() => setHandwritingOpen(false)} />}
+      {handwritingOpen && (
+        <HandwritingDialog
+          onClose={() => setHandwritingOpen(false)}
+          onWrite={() => {
+            const font = loadHandwritingFont()
+            // Start at the size it was really written, with room for tails and accents.
+            if (font) setFontSize(Math.round(handwritingMetrics(font).capHeight * 2) / 2)
+            setLineSpacing(1.6)
+            setTextFont('handwriting')
+            setTool('text')
+            setHandwritingOpen(false)
+          }}
+        />
+      )}
       {patternDialog && (
         <PatternDialog
           editObject={patternDialog.editObject}
