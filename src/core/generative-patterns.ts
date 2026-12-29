@@ -10,6 +10,8 @@ import { routePoster } from './pattern-route'
 import { readGpx, SAMPLE_ROUTE } from './route-file'
 import { BOARDS, KEY_SETS, keyboardDrawing } from './pattern-keyboard'
 import { BIKE_KINDS, bicycleDrawing, WHEELS } from './pattern-bicycle'
+import { chessGame } from './pattern-chess'
+import { readGame } from './chess-game'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -41,6 +43,7 @@ export type PatternKind =
   | 'route'
   | 'keyboard'
   | 'bicycle'
+  | 'chess'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -878,6 +881,39 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'sizes', label: 'Sizes on the drawing', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
     ],
     generate: bicycleDrawing,
+  },
+  chess: {
+    label: 'Chess game',
+    group: 'Games',
+    hint: 'A whole game at once: single lines are white, double lines black, crosses are captures.',
+    isFixed: true,
+    texts: [
+      { key: 'title', label: 'Title', default: 'The Opera Game' },
+      { key: 'players', label: 'Players (empty: from the game)', default: '' },
+      {
+        key: 'pgn',
+        label: 'Game (PGN, from Lichess or Chess.com)',
+        kind: 'long',
+        default:
+          '[White "Paul Morphy"]\n[Black "Duke Karl, Count Isouard"]\n[Date "1858"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0',
+        check: (text) => {
+          try {
+            return readGame(text).moves.length > 0 ? null : 'Paste the moves of a game.'
+          } catch (e) {
+            return (e as Error).message
+          }
+        },
+      },
+    ],
+    params: [
+      { key: 'moves', label: 'Moves shown', min: 0, max: 100, step: 1, default: 100, unit: '%' },
+      { key: 'curve', label: 'Curve of the moves', min: 0, max: 100, step: 1, default: 50, unit: '%' },
+      { key: 'hatch', label: 'Dark squares, line spacing', min: 0.6, max: 4, step: 0.1, default: 1.2, unit: 'mm' },
+      { key: 'pieces', label: 'Final position', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'score', label: 'List of moves', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'side', label: "Black's side", min: 0, max: 1, step: 1, default: 0, isSwitch: true },
+    ],
+    generate: chessGame,
   },
 }
 
