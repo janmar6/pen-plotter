@@ -6,6 +6,8 @@ import { dungeonMap } from './pattern-dungeon'
 import { lyricRecord } from './pattern-record'
 import { moonCalendar } from './pattern-moons'
 import { gearTrain } from './pattern-gears'
+import { routePoster } from './pattern-route'
+import { readGpx, SAMPLE_ROUTE } from './route-file'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -34,6 +36,7 @@ export type PatternKind =
   | 'record'
   | 'moons'
   | 'gears'
+  | 'route'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -62,7 +65,10 @@ export type PatternText = {
   key: string
   label: string
   default: string
-  kind?: 'text' | 'long' | 'datetime-local'
+  kind?: 'text' | 'long' | 'datetime-local' | 'file'
+  /** For a file: which ones, and how its text is turned into what's kept. */
+  accept?: string
+  read?: (text: string) => string
   /** Says what's wrong with the text, or null. */
   check?: (text: string) => string | null
 }
@@ -804,6 +810,27 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'list', label: 'Parts list', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
     ],
     generate: gearTrain,
+  },
+  route: {
+    label: 'Route',
+    group: 'Personal',
+    hint: 'A run, ride or hike from a GPX file. Strava, Garmin and most watches can export one.',
+    isFixed: true,
+    texts: [
+      { key: 'route', label: 'Open GPX file', kind: 'file', accept: '.gpx', read: readGpx, default: SAMPLE_ROUTE },
+      { key: 'title', label: 'Title', default: 'Island Half Marathon' },
+      { key: 'subtitle', label: 'Place or name', default: 'Example route' },
+    ],
+    params: [
+      { key: 'turn', label: 'Turn the map', min: -180, max: 180, step: 1, default: 20, unit: '°' },
+      { key: 'above', label: 'Seen from above', min: 20, max: 90, step: 1, default: 40, unit: '°' },
+      { key: 'height', label: 'Height of the hills', min: 0, max: 60, step: 1, default: 24, unit: '%' },
+      { key: 'spacing', label: 'Line spacing', min: 0.4, max: 3, step: 0.05, default: 0.8, unit: 'mm' },
+      { key: 'markers', label: 'Flag every', min: 0, max: 50, step: 1, default: 5, unit: 'km' },
+      { key: 'profile', label: 'Height profile', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'pace', label: 'Speed as', min: 0, max: 1, step: 1, default: 0, choices: ['Time per km', 'km/h'] },
+    ],
+    generate: routePoster,
   },
 }
 

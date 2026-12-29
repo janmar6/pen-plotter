@@ -31,6 +31,40 @@ function formatParam({ step, unit }: PatternParam): (value: number) => string {
   return (value) => `${value.toFixed(digits)}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`
 }
 
+/** Opens a file and keeps only what the pattern needs from it. */
+function TextFile({ label, accept, read, onRead }: {
+  label: string
+  accept?: string
+  read?: (text: string) => string
+  onRead: (text: string) => void
+}) {
+  const [note, setNote] = useState('')
+  return (
+    <div>
+      <label className="png-compare-toggle blueprint-file">
+        {label}
+        <input
+          type="file"
+          accept={accept}
+          onChange={async (e) => {
+            const [file] = e.target.files ?? []
+            e.target.value = ''
+            if (!file) return
+            try {
+              const text = await file.text()
+              onRead(read ? read(text) : text)
+              setNote(`Showing ${file.name}. It stays on this computer.`)
+            } catch (error) {
+              setNote(error instanceof Error ? error.message : 'This file could not be read.')
+            }
+          }}
+        />
+      </label>
+      {note && <p className="png-import-grid-hint">{note}</p>}
+    </div>
+  )
+}
+
 export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
   const { canvasSize, pageRotation } = useEditorStore()
   const paper = getPaperDimensions(canvasSize, pageRotation)
@@ -77,6 +111,7 @@ export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
   }, [art])
 
   const definition = PATTERNS[settings.kind]
+  const setText = (key: string, text: string) => setSettings({ ...settings, texts: { ...settings.texts, [key]: text } })
 
   return (
     <div className="text-dialog-overlay" onClick={onCancel}>
@@ -114,14 +149,16 @@ export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
             ))}
             <p className="png-import-grid-hint">{definition.hint}</p>
 
-            {definition.texts?.map(({ key, label, default: usual, kind = 'text', check }) => {
+            {definition.texts?.map(({ key, label, default: usual, kind = 'text', check, accept, read }) => {
+              if (kind === 'file') {
+                return <TextFile key={key} label={label} accept={accept} read={read} onRead={(text) => setText(key, text)} />
+              }
               const value = settings.texts?.[key] ?? usual
               const problem = check?.(value)
               const field = {
                 className: 'select-input structure-name',
                 value,
-                onChange: (e: { target: { value: string } }) =>
-                  setSettings({ ...settings, texts: { ...settings.texts, [key]: e.target.value } }),
+                onChange: (e: { target: { value: string } }) => setText(key, e.target.value),
               }
               return (
                 <label key={key} className="pattern-text">
