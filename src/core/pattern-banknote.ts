@@ -39,14 +39,16 @@ export function banknote(
   const h = Math.min((height - gap * (count - 1)) / count, width / 1.9)
   const w = Math.min(width, h * 2.3)
   const spare = (height - h * count) / (count + 1)
+  // The notes only differ in their numbers.
+  const { paths: same, serial } = note(w, h, seed, v, texts)
   for (let i = 0; i < count; i++) {
     const [ox, oy] = [(width - w) / 2, count === 1 ? (height - h) / 2 : spare < gap ? i * (h + gap) : spare + i * (h + spare)]
-    paths.push(...note(w, h, seed, i, v, texts).map((path) => path.map((p) => ({ x: p.x + ox, y: p.y + oy }))))
+    paths.push(...[...same, ...serial(i)].map((path) => path.map((p) => ({ x: p.x + ox, y: p.y + oy }))))
   }
   return clipToPage(paths, width, height)
 }
 
-function note(w: number, h: number, seed: number, number: number, v: Record<string, number>, texts: Record<string, string>): Point[][] {
+function note(w: number, h: number, seed: number, v: Record<string, number>, texts: Record<string, string>) {
   const random = createRandom(seed)
   const pick = (from: number, to: number) => from + Math.floor(random() * (to - from + 1))
   const paths: Point[][] = []
@@ -144,7 +146,9 @@ function note(w: number, h: number, seed: number, number: number, v: Record<stri
   write(value, heart.x, heart.y + 4.2 * u, 8.4 * u, { align: 'middle', maxWidth: 15 * u, isClear: true })
   write(texts.unit, heart.x, 47.6 * u, 5 * u, { align: 'middle', maxWidth: room, font: 'script', isClear: true })
   write(texts.promise, heart.x - w * 0.02, h - rim - 1.4 * u, 1.8 * u, { align: 'middle', maxWidth: room, isClear: true })
-  const serial = `${'ABCDEFGHJKLMNPRSTUVWXYZ'[pick(0, 22)]}${'ABCDEFGHJKLMNPRSTUVWXYZ'[pick(0, 22)]} ${String(pick(100000, 989999) + number).padStart(6, '0')}`
+  const letters = `${'ABCDEFGHJKLMNPRSTUVWXYZ'[pick(0, 22)]}${'ABCDEFGHJKLMNPRSTUVWXYZ'[pick(0, 22)]}`
+  const first = pick(100000, 989999)
+  const serial = (number: number) => lettering(`${letters} ${first + number}`, { x: w - rim - 1.8 * u, y: 19.6 * u, size: 2.1 * u, align: 'right', maxWidth: 17 * u })
   const [a, b, c, d] = [pick(9, 14), pick(16, 24), pick(5, 9), pick(2, 5)]
   // Small notes get fewer lines, or the ink would run together.
   const lines = Math.max(3, Math.round((4 + v.fineness / 14) * Math.max(0.4, Math.min(1.7, u))))
@@ -165,7 +169,6 @@ function note(w: number, h: number, seed: number, number: number, v: Record<stri
       }),
     )
   }
-  write(serial, w - rim - 1.8 * u, 19.6 * u, 2.1 * u, { align: 'right', maxWidth: 17 * u })
 
   // The border: waves woven round all four sides.
   const middle = rim / 2
@@ -186,5 +189,5 @@ function note(w: number, h: number, seed: number, number: number, v: Record<stri
     }
   }
   for (const inset of [0, 0.35 * u, rim - 0.4 * u, rim]) paths.push(...(inset < 1 ? [box(inset, inset, w - inset * 2, h - inset * 2)] : cover.visible(box(inset, inset, w - inset * 2, h - inset * 2))))
-  return paths
+  return { paths, serial }
 }
