@@ -9,6 +9,7 @@ import { gearTrain } from './pattern-gears'
 import { routePoster } from './pattern-route'
 import { readGpx, SAMPLE_ROUTE } from './route-file'
 import { BOARDS, KEY_SETS, keyboardDrawing } from './pattern-keyboard'
+import { BIKE_KINDS, bicycleDrawing, WHEELS } from './pattern-bicycle'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -39,6 +40,7 @@ export type PatternKind =
   | 'gears'
   | 'route'
   | 'keyboard'
+  | 'bicycle'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -850,6 +852,32 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'tilt', label: 'Typing angle', min: 0, max: 12, step: 1, default: 6, unit: '°' },
     ],
     generate: keyboardDrawing,
+  },
+  bicycle: {
+    label: 'Bicycle',
+    group: 'Technical',
+    hint: "Copy the numbers from a bike's geometry table to draw that very frame. Best on a sideways page.",
+    isFixed: true,
+    texts: [
+      { key: 'title', label: 'Name of the bike', default: 'Sunday Bike' },
+      { key: 'owner', label: 'Made for', default: 'Your name' },
+    ],
+    params: [
+      { key: 'bars', label: 'Bars', min: 0, max: 1, step: 1, default: 0, choices: BIKE_KINDS },
+      { key: 'wheel', label: 'Wheels', min: 0, max: 3, step: 1, default: 0, choices: WHEELS.map((w) => w.label) },
+      { key: 'stack', label: 'Stack', min: 480, max: 700, step: 1, default: 565, unit: 'mm' },
+      { key: 'reach', label: 'Reach', min: 340, max: 520, step: 1, default: 387, unit: 'mm' },
+      { key: 'head', label: 'Head angle', min: 62, max: 75, step: 0.1, default: 73, unit: '°' },
+      { key: 'seat', label: 'Seat angle', min: 70, max: 79, step: 0.1, default: 73.5, unit: '°' },
+      { key: 'seatTube', label: 'Seat tube', min: 380, max: 620, step: 1, default: 520, unit: 'mm' },
+      { key: 'headTube', label: 'Head tube', min: 80, max: 230, step: 1, default: 145, unit: 'mm' },
+      { key: 'chainstay', label: 'Chainstay', min: 395, max: 470, step: 1, default: 410, unit: 'mm' },
+      { key: 'drop', label: 'Crank drop', min: 20, max: 85, step: 1, default: 70, unit: 'mm' },
+      { key: 'offset', label: 'Fork offset', min: 35, max: 60, step: 1, default: 45, unit: 'mm' },
+      { key: 'saddle', label: 'Saddle height', min: 550, max: 850, step: 1, default: 700, unit: 'mm' },
+      { key: 'sizes', label: 'Sizes on the drawing', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+    ],
+    generate: bicycleDrawing,
   },
 }
 
