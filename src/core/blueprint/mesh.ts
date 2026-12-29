@@ -5,6 +5,9 @@ export type Mesh = {
   points: Vec[]
   /** Three point numbers per triangle. */
   faces: Uint32Array
+  /** Which part of the file each triangle belongs to, when it says so, and what the parts are called. */
+  pieces?: Uint32Array
+  names?: string[]
 }
 
 const MAX_TRIANGLES = 1_500_000
@@ -77,14 +80,14 @@ export function measure({ points, faces }: Mesh): { volume: number | null; surfa
 }
 
 /** Turns the shape in quarter steps: first on its feet, then tipped over. */
-export function turnMesh({ points, faces }: Mesh, turns: number, tips: number): Mesh {
+export function turnMesh({ points, ...rest }: Mesh, turns: number, tips: number): Mesh {
   const turned = points.map((p): Vec => {
     let [x, y, z] = p
     for (let i = 0; i < tips; i++) [y, z] = [-z, y]
     for (let i = 0; i < turns; i++) [x, y] = [-y, x]
     return [x, y, z]
   })
-  return { points: turned, faces }
+  return { points: turned, ...rest }
 }
 
 export const minus = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]

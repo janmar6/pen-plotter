@@ -18,6 +18,7 @@ import { strapwork, TILINGS, WINDOWS } from './pattern-strapwork'
 import { banknote, EMBLEMS } from './pattern-banknote'
 import { celticKnot, KNOT_LAYOUTS } from './pattern-knot'
 import { sashiko } from './pattern-sashiko'
+import { cutawayRooms } from './pattern-rooms'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -56,6 +57,7 @@ export type PatternKind =
   | 'knot'
   | 'sashiko'
   | 'banknote'
+  | 'rooms'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -1023,6 +1025,21 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'fineness', label: 'Fineness', min: 0, max: 100, step: 1, default: 50, unit: '%' },
     ],
     generate: banknote,
+  },
+  rooms: {
+    label: 'Little rooms',
+    group: 'Technical',
+    hint: 'Furnished rooms with the front walls taken away. Knows kitchens, living rooms, bedrooms, bathrooms, studies and music rooms.',
+    texts: [
+      { key: 'title', label: 'Title', default: 'Home' },
+      { key: 'rooms', label: 'Rooms, one per line', kind: 'long', default: 'Kitchen\nLiving room\nBedroom\nBathroom\nStudy\nMusic room' },
+    ],
+    params: [
+      { key: 'shade', label: 'Shading (0 = none)', min: 0, max: 3, step: 0.1, default: 0.7, unit: 'mm' },
+      { key: 'labels', label: 'Names under the rooms', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'cat', label: 'A cat somewhere', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+    ],
+    generate: cutawayRooms,
   },
 }
 
