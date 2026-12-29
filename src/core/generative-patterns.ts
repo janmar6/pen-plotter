@@ -5,6 +5,7 @@ import { bookshelf } from './pattern-books'
 import { dungeonMap } from './pattern-dungeon'
 import { lyricRecord } from './pattern-record'
 import { moonCalendar } from './pattern-moons'
+import { gearTrain } from './pattern-gears'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -32,6 +33,7 @@ export type PatternKind =
   | 'dungeon'
   | 'record'
   | 'moons'
+  | 'gears'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -788,6 +790,20 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'south', label: 'Seen from the south', min: 0, max: 1, step: 1, default: 0, isSwitch: true },
     ],
     generate: moonCalendar,
+  },
+  gears: {
+    label: 'Gear train',
+    group: 'Technical',
+    hint: 'Real gear teeth that mesh, so it would turn. The list gives turns for one turn of gear 1.',
+    texts: [{ key: 'title', label: 'Title', default: 'Gear train' }],
+    params: [
+      { key: 'gears', label: 'Gears', min: 2, max: 40, step: 1, default: 14 },
+      { key: 'module', label: 'Tooth size (module)', min: 0.8, max: 4, step: 0.1, default: 1.4, unit: 'mm' },
+      { key: 'largest', label: 'Most teeth', min: 14, max: 90, step: 1, default: 44 },
+      { key: 'numbers', label: 'Numbers', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'list', label: 'Parts list', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+    ],
+    generate: gearTrain,
   },
 }
 

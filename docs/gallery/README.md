@@ -9,3 +9,4 @@ Every drawing here comes straight out of the app, for one pen. Personal ones tak
 | ![](03-bookshelf.svg) | <!--books-->**3. Bookshelf** (Pattern → Personal)<br>Your own favourite books on the spines.<br>*For: readers, book clubs, teachers.* |
 | ![](04-lyric-record.svg) | <!--record-->**4. Lyric record** (Pattern → Personal)<br>The words of a song are the groove, in one long spiral that always fills the record.<br>*For: couples ("our song"), music fans. Check the rights before selling prints of modern lyrics.* |
 | ![](05-moon-calendar.svg) | <!--moons-->**5. Moon calendar** (Pattern → Personal)<br>The real Moon for every night of any year, 1900 to 2100.<br>*For: yearly calendars, birth years, gardeners.* |
+| ![](06-gear-train.svg) | <!--gears-->**6. Gear train** (Pattern → Technical)<br>Real tooth shapes that mesh, with a parts list of teeth, speed and direction.<br>*For: engineers, watch lovers, workshops.* |
