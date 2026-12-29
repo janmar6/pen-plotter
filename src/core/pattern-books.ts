@@ -1,6 +1,6 @@
 import { lettering } from './lettering'
 import { Cover } from './pattern-cranes'
-import { createRandom } from './pattern-tools'
+import { clipToPage, createRandom } from './pattern-tools'
 import type { Point } from './scene-model'
 
 const box = (x: number, y: number, w: number, h: number): Point[] => [
@@ -260,5 +260,5 @@ export function bookshelf(
     }
   }
   if (texts.caption) paths.push(...lettering(texts.caption, { x: width / 2, y: height - caption * 0.22, size: caption * 0.42, align: 'middle', maxWidth: width, font: 'script' }))
-  return paths
+  return clipToPage(paths, width, height)
 }

@@ -1,5 +1,5 @@
 import { lettering } from './lettering'
-import { createRandom } from './pattern-tools'
+import { clipToPage, createRandom } from './pattern-tools'
 import type { Point } from './scene-model'
 
 type Room = { x: number; y: number; w: number; h: number; isRound: boolean }
@@ -53,11 +53,11 @@ export function dungeonMap(
   const random = createRandom(seed)
   const whole = (from: number, to: number) => from + Math.floor(random() * (to - from + 1))
   const paths: Point[][] = []
-  const size = v.square
   const titleRoom = texts.title ? Math.min(16, height * 0.12) : 0
+  // At least 14 squares each way, or no two rooms fit.
+  const size = Math.min(v.square, width / 14, (height - titleRoom) / 14)
   const columns = Math.floor(width / size)
   const rows = Math.floor((height - titleRoom) / size)
-  if (columns < 9 || rows < 9) return paths
   const left = (width - columns * size) / 2
   const top = titleRoom + (height - titleRoom - rows * size) / 2
   const at = (x: number, y: number): Point => ({ x: left + x * size, y: top + y * size })
@@ -410,5 +410,5 @@ export function dungeonMap(
     const note = lettering(texts.note, { x: width / 2, y: letter + titleRoom * 0.32, size: titleRoom * 0.15, align: 'middle', maxWidth: width, spacing: 0.15 })
     paths.push(...note)
   }
-  return paths
+  return clipToPage(paths, width, height)
 }
