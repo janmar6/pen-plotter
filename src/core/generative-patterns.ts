@@ -15,6 +15,7 @@ import { readGame } from './chess-game'
 import { islandMap } from './pattern-island'
 import { MAZE_SHAPES, nameMaze } from './pattern-maze'
 import { strapwork, TILINGS, WINDOWS } from './pattern-strapwork'
+import { banknote, EMBLEMS } from './pattern-banknote'
 import { celticKnot, KNOT_LAYOUTS } from './pattern-knot'
 import { sashiko } from './pattern-sashiko'
 import { dotScreen } from './pattern-dots'
@@ -54,6 +55,7 @@ export type PatternKind =
   | 'strapwork'
   | 'knot'
   | 'sashiko'
+  | 'banknote'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -1004,6 +1006,23 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'names', label: 'Names of the patterns', min: 0, max: 1, step: 1, default: 0, isSwitch: true },
     ],
     generate: sashiko,
+  },
+  banknote: {
+    label: 'Play money',
+    group: 'Personal',
+    hint: 'Notes from a bank of your own, with the fine curves of real ones. Every note gets its own number.',
+    texts: [
+      { key: 'bank', label: 'Bank', default: 'THE BANK OF GRANDMA' },
+      { key: 'value', label: 'Value', default: '10' },
+      { key: 'unit', label: 'Of what', default: 'Big Hugs' },
+      { key: 'promise', label: 'Small print', default: 'Payable to the bearer on demand, no questions asked' },
+    ],
+    params: [
+      { key: 'notes', label: 'Notes on the sheet', min: 1, max: 5, step: 1, default: 3 },
+      { key: 'emblem', label: 'Emblem', min: 0, max: 3, step: 1, default: 0, choices: EMBLEMS },
+      { key: 'fineness', label: 'Fineness', min: 0, max: 100, step: 1, default: 50, unit: '%' },
+    ],
+    generate: banknote,
   },
 }
 
