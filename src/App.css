@@ -1310,6 +1310,10 @@ body {
   opacity: 0.7;
 }
 
+.pattern-dialog .blueprint-file {
+  display: block;
+}
+
 .pattern-text {
   font-size: 0.8rem;
 }

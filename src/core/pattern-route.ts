@@ -63,7 +63,11 @@ export function routePoster(
   steps.push(base[base.length - 1])
 
   const cover = new Cover(width, height)
-  const draw = (path: Point[]) => paths.push(...cover.visible(path))
+  const draw = (path: Point[]) => {
+    // Crumbs are left where two pieces of wall meet.
+    const parts = cover.visible(path).filter((part) => part.length > 3 || Math.hypot(part[0].x - part[part.length - 1].x, part[0].y - part[part.length - 1].y) > 0.25)
+    paths.push(...parts)
+  }
   const roof = (p: (typeof steps)[number]) => ({ x: p.x, y: p.y - p.h })
 
   // Flags stand in front of everything: start, finish and every so many kilometres.
