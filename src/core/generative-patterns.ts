@@ -1,6 +1,7 @@
 import { circuit } from './pattern-circuit'
 import { cranePile, cranes, PILE_SHAPES } from './pattern-cranes'
 import { readPlace, starMap } from './pattern-stars'
+import { dungeonMap } from './pattern-dungeon'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -24,6 +25,7 @@ export type PatternKind =
   | 'pile'
   | 'wave'
   | 'stars'
+  | 'dungeon'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -57,7 +59,7 @@ export type PatternText = {
   check?: (text: string) => string | null
 }
 
-export const PATTERN_GROUPS = ['Nature', 'Geometry', 'Japan', 'Personal'] as const
+export const PATTERN_GROUPS = ['Nature', 'Geometry', 'Japan', 'Personal', 'Games'] as const
 
 type PatternDefinition = {
   label: string
@@ -702,6 +704,23 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'ecliptic', label: 'Path of the planets', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
     ],
     generate: starMap,
+  },
+  dungeon: {
+    label: 'Dungeon map',
+    group: 'Games',
+    hint: 'A map for tabletop games. Every room can be reached; S marks a secret door.',
+    texts: [
+      { key: 'title', label: 'Title', default: 'The Sunken Crypt' },
+      { key: 'note', label: 'Small print', default: 'ONE SQUARE = 5 FEET' },
+    ],
+    params: [
+      { key: 'rooms', label: 'Rooms', min: 2, max: 40, step: 1, default: 14 },
+      { key: 'square', label: 'Square size', min: 2.5, max: 12, step: 0.5, default: 4.5, unit: 'mm' },
+      { key: 'rock', label: 'Width of the rock', min: 0, max: 4, step: 0.1, default: 1.2, unit: 'squares' },
+      { key: 'grid', label: 'Floor grid', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'numbers', label: 'Room numbers', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+    ],
+    generate: dungeonMap,
   },
 }
 
