@@ -12,6 +12,7 @@ import { BOARDS, KEY_SETS, keyboardDrawing } from './pattern-keyboard'
 import { BIKE_KINDS, bicycleDrawing, WHEELS } from './pattern-bicycle'
 import { chessGame } from './pattern-chess'
 import { readGame } from './chess-game'
+import { islandMap } from './pattern-island'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -44,6 +45,7 @@ export type PatternKind =
   | 'keyboard'
   | 'bicycle'
   | 'chess'
+  | 'island'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -914,6 +916,26 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'side', label: "Black's side", min: 0, max: 1, step: 1, default: 0, isSwitch: true },
     ],
     generate: chessGame,
+  },
+  island: {
+    label: 'Fantasy island',
+    group: 'Games',
+    hint: 'A made-up island. Give it your own place names, one per line; the first gets the castle.',
+    texts: [
+      { key: 'title', label: 'Name (empty: made up)', default: '' },
+      { key: 'note', label: 'Small print', default: 'Here be dragons' },
+      { key: 'places', label: 'Places (empty: made up)', kind: 'long', default: '' },
+    ],
+    params: [
+      { key: 'size', label: 'Land', min: 0, max: 100, step: 1, default: 50, unit: '%' },
+      { key: 'rough', label: 'Broken coast', min: 0, max: 100, step: 1, default: 40, unit: '%' },
+      { key: 'mountains', label: 'Mountains', min: 0, max: 100, step: 1, default: 45, unit: '%' },
+      { key: 'woods', label: 'Woods', min: 0, max: 100, step: 1, default: 45, unit: '%' },
+      { key: 'rivers', label: 'Rivers', min: 0, max: 8, step: 1, default: 3 },
+      { key: 'towns', label: 'Towns', min: 0, max: 20, step: 1, default: 7 },
+      { key: 'sea', label: 'Lines along the coast', min: 0, max: 8, step: 1, default: 4 },
+    ],
+    generate: islandMap,
   },
 }
 
