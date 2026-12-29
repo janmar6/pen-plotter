@@ -1,4 +1,4 @@
-import { type Mesh, meshFromTriangles } from './mesh'
+import { type Mesh, meshFromTriangles, type ObjectStart } from './mesh'
 
 export const MODEL_FILE_TYPES = '.stl,.3mf,.obj'
 
@@ -72,9 +72,12 @@ const placementOf = (tag: string) => attribute(tag, 'transform')?.trim().split(/
 const turnsInsideOut = ([a, b, c, d, e, f, g, h, i]: Placement) =>
   a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g) < 0
 
-async function read3mf(data: ArrayBuffer): Promise<number[]> {
+const plainText = (xml: string) =>
+  xml.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
+
+async function read3mf(data: ArrayBuffer): Promise<{ corners: number[]; objects: ObjectStart[] }> {
   const files = await unzip(data, /\.model$/i)
-  type Shape = { corners: number[]; pieces: { key: string; placement: Placement }[] }
+  type Shape = { name: string; corners: number[]; pieces: { key: string; placement: Placement }[] }
   const shapes = new Map<string, Shape>()
   const placed: { key: string; placement: Placement }[] = []
   let unit = 1
@@ -94,7 +97,7 @@ async function read3mf(data: ArrayBuffer): Promise<number[]> {
         }
       }
       const pieces = [...body.matchAll(/<(?:\w+:)?component\b([^>]*)>/g)].map(([, tag]) => refer(tag))
-      shapes.set(`${path}#${attribute(head, 'id')}`, { corners, pieces })
+      shapes.set(`${path}#${attribute(head, 'id')}`, { name: plainText(attribute(head, 'name') ?? ''), corners, pieces })
     }
     const items = [...xml.matchAll(/<(?:\w+:)?item\b([^>]*)>/g)]
     if (items.length > 0) {
@@ -104,9 +107,12 @@ async function read3mf(data: ArrayBuffer): Promise<number[]> {
   }
 
   const out: number[] = []
-  const place = (key: string, chain: Placement[], depth: number) => {
+  const objects: ObjectStart[] = []
+  const place = (key: string, chain: Placement[], depth: number, group: string) => {
     const shape = shapes.get(key)
     if (!shape || depth > 8) return
+    const name = shape.name || group
+    if (shape.corners.length > 0) objects.push({ at: out.length, name })
     for (let i = 0; i < shape.corners.length; i += 3) {
       let [x, y, z] = [shape.corners[i], shape.corners[i + 1], shape.corners[i + 2]]
       for (const m of chain) {
@@ -121,10 +127,10 @@ async function read3mf(data: ArrayBuffer): Promise<number[]> {
         for (let k = 0; k < 3; k++) [out[i + k], out[i + 3 + k]] = [out[i + 3 + k], out[i + k]]
       }
     }
-    for (const piece of shape.pieces) place(piece.key, [piece.placement, ...chain], depth + 1)
+    for (const piece of shape.pieces) place(piece.key, [piece.placement, ...chain], depth + 1, name)
   }
-  for (const { key, placement } of placed) place(key, [placement], 0)
-  return out
+  for (const { key, placement } of placed) place(key, [placement], 0, '')
+  return { corners: out, objects }
 }
 
 /** Reads a 3D model; sizes in the file are taken as millimetres unless it says otherwise. */
@@ -135,8 +141,10 @@ export async function readModel(name: string, data: ArrayBuffer): Promise<Mesh> 
       return meshFromTriangles(readStl(data))
     case 'obj':
       return meshFromTriangles(readObj(data))
-    case '3mf':
-      return meshFromTriangles(await read3mf(data))
+    case '3mf': {
+      const { corners, objects } = await read3mf(data)
+      return meshFromTriangles(corners, objects)
+    }
     default:
       throw new Error('Only STL, 3MF and OBJ files work. In FreeCAD or Fusion, export the part as one of those.')
   }

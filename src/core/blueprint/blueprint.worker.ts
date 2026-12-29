@@ -1,8 +1,9 @@
 import type { Point } from '../scene-model'
 import { drawEngraving } from './engraving'
+import { drawExploded } from './exploded'
 import type { Mesh } from './mesh'
 import { readModel } from './model-files'
-import { sampleFlange } from './sample'
+import { sampleAssembly, sampleFlange } from './sample'
 import type { BlueprintSettings } from './settings'
 import { drawSheet } from './sheet'
 
@@ -22,13 +23,16 @@ const scope = self as unknown as {
   postMessage: (output: BlueprintOutput) => void
 }
 
-let last: { fileId: number; mesh: Mesh } | null = null
+let last: { fileId: number; isAssembly: boolean; mesh: Mesh } | null = null
 
 async function draw({ file, fileId, settings, widthMm, heightMm }: BlueprintInput): Promise<BlueprintOutput> {
-  if (last?.fileId !== fileId) {
-    last = { fileId, mesh: file ? await readModel(file.name, await file.arrayBuffer()) : sampleFlange() }
+  // Without a file there's one example part, and an assembly to take apart.
+  const isAssembly = !file && settings.style === 'exploded'
+  if (last?.fileId !== fileId || last.isAssembly !== isAssembly) {
+    const mesh = file ? await readModel(file.name, await file.arrayBuffer()) : isAssembly ? sampleAssembly() : sampleFlange()
+    last = { fileId, isAssembly, mesh }
   }
-  const render = settings.style === 'engraving' ? drawEngraving : drawSheet
+  const render = { drawing: drawSheet, engraving: drawEngraving, exploded: drawExploded }[settings.style]
   return { paths: render(last.mesh, settings, widthMm, heightMm) }
 }
 

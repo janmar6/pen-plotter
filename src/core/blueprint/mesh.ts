@@ -12,8 +12,11 @@ export type Mesh = {
 
 const MAX_TRIANGLES = 1_500_000
 
-/** Joins the loose triangles of a file into one shape. */
-export function meshFromTriangles(corners: Float64Array | number[]): Mesh {
+/** Where in a file's list of numbers each of its objects starts. */
+export type ObjectStart = { at: number; name: string }
+
+/** Joins the loose triangles of a file into one shape. Objects are kept apart, even where they touch. */
+export function meshFromTriangles(corners: Float64Array | number[], objects: ObjectStart[] = []): Mesh {
   if (corners.length === 0) throw new Error('There is no 3D shape in this file.')
   if (corners.length / 9 > MAX_TRIANGLES) {
     throw new Error('This model has too many triangles. Export it with a coarser mesh.')
@@ -29,7 +32,13 @@ export function meshFromTriangles(corners: Float64Array | number[]): Mesh {
   const seen = new Map<number, number>()
   const points: Vec[] = []
   const faces: number[] = []
+  const pieces: number[] = []
+  let object = -1
   for (let i = 0; i < corners.length; i += 9) {
+    while (object + 1 < objects.length && objects[object + 1].at <= i) {
+      object++
+      seen.clear()
+    }
     const ids = [0, 3, 6].map((k) => {
       const p: Vec = [corners[i + k], corners[i + k + 1], corners[i + k + 2]]
       const [a, b, c] = p.map((value, axis) => Math.round((value - min[axis]) / tolerance))
@@ -42,9 +51,14 @@ export function meshFromTriangles(corners: Float64Array | number[]): Mesh {
       }
       return id
     })
-    if (ids[0] !== ids[1] && ids[1] !== ids[2] && ids[2] !== ids[0]) faces.push(...ids)
+    if (ids[0] !== ids[1] && ids[1] !== ids[2] && ids[2] !== ids[0]) {
+      faces.push(...ids)
+      pieces.push(object)
+    }
   }
-  return { points, faces: Uint32Array.from(faces) }
+  const mesh = { points, faces: Uint32Array.from(faces) }
+  if (objects.length < 2) return mesh
+  return { ...mesh, pieces: Uint32Array.from(pieces), names: objects.map(({ name }) => name) }
 }
 
 export const boundsOf = ({ points }: Mesh): { min: Vec; max: Vec } => {

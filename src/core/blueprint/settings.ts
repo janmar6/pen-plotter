@@ -11,8 +11,8 @@ export const MATERIALS: Record<string, number> = {
 }
 
 export type BlueprintSettings = {
-  /** A sheet with views and sizes, or one shaded picture. */
-  style: 'drawing' | 'engraving'
+  /** A sheet with views and sizes, one shaded picture, or an assembly taken apart. */
+  style: 'drawing' | 'engraving' | 'exploded'
   title: string
   drawnBy: string
   date: string
@@ -30,7 +30,7 @@ export type BlueprintSettings = {
   edgeAngle: number
   hatchMm: number
   textMm: number
-  /** Engraving: where it's seen from, in degrees around and above. */
+  /** Engraving and exploded view: where it's seen from, in degrees around and above. */
   around: number
   above: number
   /** Where the light comes from, in degrees around the viewer. */
@@ -39,6 +39,9 @@ export type BlueprintSettings = {
   /** 0 to 1. */
   darkness: number
   shadow: boolean
+  /** Exploded view: how far apart the parts are; 0 is put together, 1 is all clear of each other. */
+  spread: number
+  partsList: boolean
 }
 
 export const defaultBlueprint = (title: string): BlueprintSettings => ({
@@ -62,4 +65,6 @@ export const defaultBlueprint = (title: string): BlueprintSettings => ({
   lineMm: 0.6,
   darkness: 0.6,
   shadow: true,
+  spread: 1,
+  partsList: true,
 })

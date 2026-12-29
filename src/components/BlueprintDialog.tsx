@@ -87,7 +87,9 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
   }, [art, input])
 
   const isEngraving = settings.style === 'engraving'
-  const checkbox = (key: 'section' | 'hidden' | 'dimensions' | 'shadow', label: string) => (
+  const isExploded = settings.style === 'exploded'
+  const isDrawing = settings.style === 'drawing'
+  const checkbox = (key: 'section' | 'hidden' | 'dimensions' | 'shadow' | 'partsList', label: string) => (
     <label className="slider-label">
       <input type="checkbox" checked={settings[key]} onChange={(e) => change({ [key]: e.target.checked })} />
       {label}
@@ -151,12 +153,12 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
               />
             </label>
             <p className="png-import-grid-hint">
-              {model.file ? `Showing ${model.file.name}.` : 'Showing an example part.'} Opens STL, 3MF or OBJ; FreeCAD and Fusion can
+              {model.file ? `Showing ${model.file.name}.` : `Showing an example ${isExploded ? 'assembly' : 'part'}.`} Opens STL, 3MF or OBJ; FreeCAD and Fusion can
               export all three. The file stays on this computer.
             </p>
 
             <div className="pattern-kinds" role="group" aria-label="Style">
-              {(['drawing', 'engraving'] as const).map((style) => (
+              {(['drawing', 'engraving', 'exploded'] as const).map((style) => (
                 <button
                   key={style}
                   type="button"
@@ -164,7 +166,7 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
                   className={`line-art-mask-tool move${settings.style === style ? ' active' : ''}`}
                   onClick={() => change({ style })}
                 >
-                  {style === 'drawing' ? 'Technical drawing' : 'Engraving'}
+                  {{ drawing: 'Technical drawing', engraving: 'Engraving', exploded: 'Exploded view' }[style]}
                 </button>
               ))}
             </div>
@@ -185,10 +187,28 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
                 Tip over
               </button>
             </div>
-            {isEngraving && (
+            {!isDrawing && (
               <>
                 {angle('around', 'Seen from around', -180, 180)}
                 {angle('above', 'Seen from above', 0, 85)}
+              </>
+            )}
+            {isExploded && (
+              <>
+                <SliderRow
+                  label="How far apart"
+                  min={0}
+                  max={150}
+                  step={1}
+                  value={Math.round(settings.spread * 100)}
+                  onChange={(value) => change({ spread: value / 100 })}
+                  format={(v) => `${v}%`}
+                />
+                {checkbox('partsList', 'List of parts')}
+              </>
+            )}
+            {isEngraving && (
+              <>
                 {angle('light', 'Light from', -180, 180)}
                 <SliderRow
                   label="Darkness"
@@ -211,7 +231,7 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
                 {checkbox('shadow', 'Shadow on the ground')}
               </>
             )}
-            {!isEngraving && (
+            {isDrawing && (
               <>
                 {checkbox('dimensions', 'Sizes and holes')}
                 {checkbox('hidden', 'Hidden edges, dashed')}
@@ -238,6 +258,10 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
                     format={(v) => `${v.toFixed(1)} mm`}
                   />
                 )}
+              </>
+            )}
+            {!isEngraving && (
+              <>
                 <SliderRow
                   label="Show edges sharper than"
                   min={1}
@@ -269,7 +293,7 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
             />
 
             {textField('title', 'Name')}
-            {!isEngraving && (
+            {isDrawing && (
               <>
                 {textField('drawnBy', 'Drawn by')}
                 {textField('date', 'Date')}
