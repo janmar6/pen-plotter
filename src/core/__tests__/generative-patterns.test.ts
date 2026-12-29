@@ -33,7 +33,7 @@ describe('generative patterns', () => {
     it(`${kind} repeats exactly for one seed and differs for another`, () => {
       const first = generatePattern(defaultPattern(kind, 5), 100, 100)
       expect(generatePattern(defaultPattern(kind, 5), 100, 100)).toEqual(first)
-      expect(generatePattern(defaultPattern(kind, 6), 100, 100)).not.toEqual(first)
+      if (!PATTERNS[kind].isFixed) expect(generatePattern(defaultPattern(kind, 6), 100, 100)).not.toEqual(first)
     })
   }
 

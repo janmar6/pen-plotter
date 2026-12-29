@@ -4,6 +4,7 @@ import { getPaperDimensions } from '@/core/canvas-sizes'
 import {
   defaultPattern,
   generatePattern,
+  PATTERN_GROUPS,
   PATTERN_KINDS,
   PATTERNS,
   type PatternParam,
@@ -93,25 +94,55 @@ export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
           <canvas ref={canvasRef} className="pattern-preview" aria-label="Pattern preview" />
 
           <div className="png-import-options">
-            <div className="pattern-kinds" role="group" aria-label="Pattern type">
-              {PATTERN_KINDS.map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  aria-pressed={settings.kind === kind}
-                  className={`line-art-mask-tool move${settings.kind === kind ? ' active' : ''}`}
-                  onClick={() => setSettings(defaultPattern(kind, settings.seed))}
-                >
-                  {PATTERNS[kind].label}
-                </button>
-              ))}
-            </div>
+            {PATTERN_GROUPS.map((group) => (
+              <div key={group} className="pattern-group" role="group" aria-label={group}>
+                <span>{group}</span>
+                <div className="pattern-kinds">
+                  {PATTERN_KINDS.filter((kind) => PATTERNS[kind].group === group).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={settings.kind === kind}
+                      className={`line-art-mask-tool move${settings.kind === kind ? ' active' : ''}`}
+                      onClick={() => setSettings(defaultPattern(kind, settings.seed))}
+                    >
+                      {PATTERNS[kind].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
             <p className="png-import-grid-hint">{definition.hint}</p>
+
+            {definition.texts?.map(({ key, label, default: usual, kind = 'text', check }) => {
+              const value = settings.texts?.[key] ?? usual
+              const problem = check?.(value)
+              const field = {
+                className: 'select-input structure-name',
+                value,
+                onChange: (e: { target: { value: string } }) =>
+                  setSettings({ ...settings, texts: { ...settings.texts, [key]: e.target.value } }),
+              }
+              return (
+                <label key={key} className="pattern-text">
+                  {label} {kind === 'long' ? <textarea rows={4} {...field} /> : <input type={kind} {...field} />}
+                  {problem && <span className="png-import-grid-hint">{problem}</span>}
+                </label>
+              )
+            })}
 
             {definition.params.map((param) => {
               const value = settings.values[param.key] ?? param.default
               const change = (next: number) =>
                 setSettings({ ...settings, values: { ...settings.values, [param.key]: next } })
+              if (param.isSwitch) {
+                return (
+                  <label key={param.key} className="slider-label">
+                    <input type="checkbox" checked={value > 0} onChange={(e) => change(e.target.checked ? 1 : 0)} />
+                    {param.label}
+                  </label>
+                )
+              }
               return param.choices ? (
                 <label key={param.key}>
                   {param.label}{' '}
@@ -149,13 +180,15 @@ export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
             )}
 
             <div className="line-art-mask-toolbar-row">
-              <button
-                type="button"
-                className="png-compare-toggle"
-                onClick={() => setSettings({ ...settings, seed: randomSeed() })}
-              >
-                New variation
-              </button>
+              {!definition.isFixed && (
+                <button
+                  type="button"
+                  className="png-compare-toggle"
+                  onClick={() => setSettings({ ...settings, seed: randomSeed() })}
+                >
+                  New variation
+                </button>
+              )}
               <button
                 type="button"
                 className="png-compare-toggle"

@@ -1,5 +1,6 @@
 import { circuit } from './pattern-circuit'
 import { cranePile, cranes, PILE_SHAPES } from './pattern-cranes'
+import { readPlace, starMap } from './pattern-stars'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -22,12 +23,14 @@ export type PatternKind =
   | 'cranes'
   | 'pile'
   | 'wave'
+  | 'stars'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
   kind: PatternKind
   seed: number
   values: Record<string, number>
+  texts?: Record<string, string>
 }
 
 export type PatternParam = {
@@ -40,13 +43,37 @@ export type PatternParam = {
   unit?: string
   /** Names to pick from in a menu; the value is the position in this list. */
   choices?: string[]
+  /** Shown as a tick box; 1 is on. */
+  isSwitch?: boolean
 }
+
+/** Something to type in, such as a name or a date. */
+export type PatternText = {
+  key: string
+  label: string
+  default: string
+  kind?: 'text' | 'long' | 'datetime-local'
+  /** Says what's wrong with the text, or null. */
+  check?: (text: string) => string | null
+}
+
+export const PATTERN_GROUPS = ['Nature', 'Geometry', 'Japan', 'Personal'] as const
 
 type PatternDefinition = {
   label: string
   hint: string
+  group: (typeof PATTERN_GROUPS)[number]
   params: PatternParam[]
-  generate: (width: number, height: number, seed: number, v: Record<string, number>) => Point[][]
+  texts?: PatternText[]
+  /** The same settings always give the same picture, so there's nothing to vary. */
+  isFixed?: boolean
+  generate: (
+    width: number,
+    height: number,
+    seed: number,
+    v: Record<string, number>,
+    texts: Record<string, string>,
+  ) => Point[][]
 }
 
 function terrain(width: number, height: number, seed: number, v: Record<string, number>): Point[][] {
@@ -446,6 +473,7 @@ function pendulum(width: number, height: number, seed: number, v: Record<string,
 export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   terrain: {
     label: 'Mountains',
+    group: 'Nature',
     hint: 'Stacked lines over a landscape, with flat water in the low parts.',
     params: [
       { key: 'spacing', label: 'Line spacing', min: 0.6, max: 5, step: 0.1, default: 1.5, unit: 'mm' },
@@ -458,6 +486,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   ribbons: {
     label: 'Ribbons',
+    group: 'Geometry',
     hint: 'Sheets of lines that bunch up, twist and cross.',
     params: [
       { key: 'lines', label: 'Lines per ribbon', min: 10, max: 150, step: 1, default: 50 },
@@ -470,6 +499,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   flow: {
     label: 'Flow field',
+    group: 'Nature',
     hint: 'Evenly spaced lines that follow invisible currents.',
     params: [
       { key: 'spacing', label: 'Line spacing', min: 0.8, max: 8, step: 0.1, default: 1.8, unit: 'mm' },
@@ -481,6 +511,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   contours: {
     label: 'Contours',
+    group: 'Nature',
     hint: 'Height lines of hills and valleys, like a hiking map.',
     params: [
       { key: 'lines', label: 'Height steps', min: 4, max: 60, step: 1, default: 22 },
@@ -491,6 +522,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   moire: {
     label: 'Moiré',
+    group: 'Geometry',
     hint: 'Overlapping rings that make new shapes where they cross.',
     params: [
       { key: 'spacing', label: 'Ring spacing', min: 0.8, max: 8, step: 0.1, default: 2, unit: 'mm' },
@@ -502,6 +534,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   lenses: {
     label: 'Lenses',
+    group: 'Geometry',
     hint: 'Straight lines bulging as if seen through glass balls.',
     params: [
       { key: 'spacing', label: 'Line spacing', min: 0.8, max: 8, step: 0.1, default: 2, unit: 'mm' },
@@ -513,6 +546,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   tiles: {
     label: 'Woven tiles',
+    group: 'Geometry',
     hint: 'Randomly turned tiles whose arcs join into woven loops.',
     params: [
       { key: 'size', label: 'Tile size', min: 8, max: 80, step: 1, default: 26, unit: 'mm' },
@@ -522,6 +556,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   spirograph: {
     label: 'Spirograph',
+    group: 'Geometry',
     hint: 'A wheel rolling inside a ring. Each variation uses another wheel.',
     params: [
       { key: 'petals', label: 'Petals', min: 3, max: 90, step: 1, default: 37 },
@@ -533,6 +568,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   pendulum: {
     label: 'Pendulum',
+    group: 'Geometry',
     hint: 'One unbroken line from pendulums slowly coming to rest.',
     params: [
       { key: 'across', label: 'Swings across', min: 1, max: 7, step: 1, default: 2 },
@@ -545,6 +581,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   plant: {
     label: 'Plant',
+    group: 'Nature',
     hint: 'One rule repeated: every branch grows into a smaller copy of the plant.',
     params: [
       {
@@ -566,6 +603,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   circuit: {
     label: 'Circuit',
+    group: 'Geometry',
     hint: 'Bundles of parallel tracks, with solder dots and hatched corners.',
     params: [
       { key: 'size', label: 'Tile size', min: 6, max: 40, step: 0.5, default: 12, unit: 'mm' },
@@ -578,6 +616,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   dots: {
     label: 'Dot screen',
+    group: 'Geometry',
     hint: 'Round shapes built from dots, darker where two screens overlap.',
     params: [
       { key: 'spacing', label: 'Dot spacing', min: 1, max: 6, step: 0.1, default: 2.4, unit: 'mm' },
@@ -590,6 +629,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   cranes: {
     label: 'Crane sea',
+    group: 'Japan',
     hint: 'Origami cranes riding the waves, with a few in the air.',
     params: [
       { key: 'cranes', label: 'Cranes on the water', min: 0, max: 80, step: 1, default: 20 },
@@ -606,6 +646,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   pile: {
     label: 'Crane pile',
+    group: 'Japan',
     hint: 'Nothing but origami cranes, stacked until no paper shows.',
     params: [
       {
@@ -625,6 +666,7 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
   },
   wave: {
     label: 'Great wave',
+    group: 'Japan',
     hint: "Hokusai's print in pen lines. The spray turns into paper cranes. Best on a sideways page.",
     params: [
       { key: 'shade', label: 'Darkness', min: 0, max: 100, step: 1, default: 85, unit: '%' },
@@ -635,21 +677,55 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
     ],
     generate: greatWave,
   },
+  stars: {
+    label: 'Star map',
+    group: 'Personal',
+    hint: 'The real sky over a place at one moment, with the Moon and planets.',
+    isFixed: true,
+    texts: [
+      { key: 'title', label: 'Title', default: 'The night we met' },
+      { key: 'place', label: 'Place', default: 'Tallinn, Estonia' },
+      {
+        key: 'position',
+        label: 'Latitude, longitude',
+        default: '59.44, 24.75',
+        check: (text) => (readPlace(text) ? null : 'Two numbers, like 59.44, 24.75'),
+      },
+      { key: 'time', label: 'Date and local time', default: '2024-08-12T23:30', kind: 'datetime-local' },
+    ],
+    params: [
+      { key: 'zone', label: 'Hours ahead of UTC', min: -12, max: 14, step: 0.25, default: 3 },
+      { key: 'faintest', label: 'Faintest stars', min: 2, max: 6, step: 0.1, default: 4.8 },
+      { key: 'lines', label: 'Constellation lines', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'names', label: 'Star names', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'constellations', label: 'Constellation names', min: 0, max: 1, step: 1, default: 0, isSwitch: true },
+      { key: 'ecliptic', label: 'Path of the planets', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+    ],
+    generate: starMap,
+  },
 }
 
 export const PATTERN_KINDS = Object.keys(PATTERNS) as PatternKind[]
 
 export function defaultPattern(kind: PatternKind, seed: number): PatternSettings {
   const values = Object.fromEntries(PATTERNS[kind].params.map((p) => [p.key, p.default]))
-  return { kind, seed, values }
+  const texts = PATTERNS[kind].texts?.map((t) => [t.key, t.default])
+  return { kind, seed, values, ...(texts && { texts: Object.fromEntries(texts) }) }
 }
 
 /** Paths in mm within a width × height area. The same settings always give the same result. */
 export function generatePattern(
-  { kind, seed, values }: PatternSettings,
+  { kind, seed, values, texts }: PatternSettings,
   widthMm: number,
   heightMm: number,
 ): Point[][] {
   const definition = PATTERNS[kind]
-  return definition.generate(widthMm, heightMm, seed, { ...defaultPattern(kind, seed).values, ...values })
+  const usual = defaultPattern(kind, seed)
+  return definition.generate(
+    widthMm,
+    heightMm,
+    seed,
+    { ...usual.values, ...values },
+    { ...usual.texts, ...texts },
+  )
 }
