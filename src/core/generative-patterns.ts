@@ -8,6 +8,7 @@ import { moonCalendar } from './pattern-moons'
 import { gearTrain } from './pattern-gears'
 import { routePoster } from './pattern-route'
 import { readGpx, SAMPLE_ROUTE } from './route-file'
+import { BOARDS, KEY_SETS, keyboardDrawing } from './pattern-keyboard'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -37,6 +38,7 @@ export type PatternKind =
   | 'moons'
   | 'gears'
   | 'route'
+  | 'keyboard'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -831,6 +833,23 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'pace', label: 'Speed as', min: 0, max: 1, step: 1, default: 0, choices: ['Time per km', 'km/h'] },
     ],
     generate: routePoster,
+  },
+  keyboard: {
+    label: 'Keyboard',
+    group: 'Technical',
+    hint: 'A mechanical keyboard in true proportions, with one switch taken apart.',
+    isFixed: true,
+    texts: [
+      { key: 'title', label: 'Name of the board', default: 'Daily driver' },
+      { key: 'owner', label: 'Made for', default: 'Your name' },
+      { key: 'space', label: 'On the space bar', default: '' },
+    ],
+    params: [
+      { key: 'board', label: 'Size', min: 0, max: 3, step: 1, default: 1, choices: BOARDS },
+      { key: 'letters', label: 'Letters', min: 0, max: 2, step: 1, default: 0, choices: KEY_SETS },
+      { key: 'tilt', label: 'Typing angle', min: 0, max: 12, step: 1, default: 6, unit: '°' },
+    ],
+    generate: keyboardDrawing,
   },
 }
 
