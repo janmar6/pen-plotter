@@ -19,6 +19,7 @@ import { banknote, EMBLEMS } from './pattern-banknote'
 import { celticKnot, KNOT_LAYOUTS } from './pattern-knot'
 import { sashiko } from './pattern-sashiko'
 import { cutawayRooms } from './pattern-rooms'
+import { shellPlate } from './pattern-shells'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -58,6 +59,7 @@ export type PatternKind =
   | 'sashiko'
   | 'banknote'
   | 'rooms'
+  | 'shells'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -1040,6 +1042,21 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'cat', label: 'A cat somewhere', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
     ],
     generate: cutawayRooms,
+  },
+  shells: {
+    label: 'Shell plate',
+    group: 'Nature',
+    hint: 'A page from an old book of shells. Each one grows by the rule real shells follow, then gets engraved.',
+    texts: [
+      { key: 'title', label: 'Title', default: 'Seashells' },
+      { key: 'plate', label: 'Under the title', default: 'Plate VII' },
+    ],
+    params: [
+      { key: 'shells', label: 'Shells', min: 1, max: 9, step: 1, default: 6 },
+      { key: 'line', label: 'Closest lines', min: 0.4, max: 1.5, step: 0.05, default: 0.55, unit: 'mm' },
+      { key: 'darkness', label: 'Darkness', min: 0, max: 100, step: 1, default: 60, unit: '%' },
+    ],
+    generate: shellPlate,
   },
 }
 
