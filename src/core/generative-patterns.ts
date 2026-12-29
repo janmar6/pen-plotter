@@ -1,6 +1,7 @@
 import { circuit } from './pattern-circuit'
 import { cranePile, cranes, PILE_SHAPES } from './pattern-cranes'
 import { readPlace, starMap } from './pattern-stars'
+import { bookshelf } from './pattern-books'
 import { dungeonMap } from './pattern-dungeon'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
@@ -25,6 +26,7 @@ export type PatternKind =
   | 'pile'
   | 'wave'
   | 'stars'
+  | 'books'
   | 'dungeon'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
@@ -704,6 +706,29 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'ecliptic', label: 'Path of the planets', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
     ],
     generate: starMap,
+  },
+  books: {
+    label: 'Bookshelf',
+    group: 'Personal',
+    hint: 'Your own favourite books, one title per line.',
+    texts: [
+      {
+        key: 'titles',
+        label: 'Books',
+        kind: 'long',
+        default:
+          'Dune\nThe Hobbit\nEmma\nMoby-Dick\nDracula\nFrankenstein\nCrime and Punishment\nThe Odyssey\nTreasure Island\nJane Eyre\nThe Time Machine\nWar and Peace\nLittle Women\nDon Quixote\nMiddlemarch\nThe Trial\nWalden\nSolaris',
+      },
+      { key: 'caption', label: 'Caption', default: 'One more chapter' },
+    ],
+    params: [
+      { key: 'shelves', label: 'Shelves', min: 1, max: 10, step: 1, default: 4 },
+      { key: 'thickness', label: 'Book thickness', min: 4, max: 15, step: 0.5, default: 7, unit: 'mm' },
+      { key: 'things', label: 'Plants and other things', min: 0, max: 100, step: 5, default: 50, unit: '%' },
+      { key: 'dark', label: 'Dark covers', min: 0, max: 100, step: 5, default: 35, unit: '%' },
+      { key: 'grain', label: 'Wood grain', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+    ],
+    generate: bookshelf,
   },
   dungeon: {
     label: 'Dungeon map',
