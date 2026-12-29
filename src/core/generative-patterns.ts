@@ -15,6 +15,7 @@ import { readGame } from './chess-game'
 import { islandMap } from './pattern-island'
 import { MAZE_SHAPES, nameMaze } from './pattern-maze'
 import { strapwork, TILINGS, WINDOWS } from './pattern-strapwork'
+import { celticKnot, KNOT_LAYOUTS } from './pattern-knot'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -50,6 +51,7 @@ export type PatternKind =
   | 'island'
   | 'maze'
   | 'strapwork'
+  | 'knot'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -972,6 +974,22 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'lean', label: 'Turn', min: 0, max: 90, step: 1, default: 0, unit: '°' },
     ],
     generate: strapwork,
+  },
+  knot: {
+    label: 'Celtic knot',
+    group: 'Geometry',
+    hint: 'Knotwork that goes over and under all the way round. The frame has room for names.',
+    texts: [{ key: 'words', label: 'Words in the frame', kind: 'long', default: 'Aoife\n&\nRory' }],
+    params: [
+      { key: 'layout', label: 'Shape', min: 0, max: 2, step: 1, default: 0, choices: KNOT_LAYOUTS },
+      { key: 'size', label: 'Knot size', min: 3, max: 16, step: 0.1, default: 6, unit: 'mm' },
+      { key: 'band', label: 'Band width', min: 1, max: 5, step: 1, default: 2 },
+      { key: 'breaks', label: 'Turns', min: 0, max: 80, step: 1, default: 30, unit: '%' },
+      { key: 'strap', label: 'Strap width', min: 0, max: 100, step: 1, default: 55, unit: '%' },
+      { key: 'vein', label: 'Line down the middle', min: 0, max: 1, step: 1, default: 0, isSwitch: true },
+      { key: 'ground', label: 'Dark background', min: 0, max: 100, step: 1, default: 85, unit: '%' },
+    ],
+    generate: celticKnot,
   },
 }
 
