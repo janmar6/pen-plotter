@@ -3,6 +3,7 @@ import { cranePile, cranes, PILE_SHAPES } from './pattern-cranes'
 import { readPlace, starMap } from './pattern-stars'
 import { bookshelf } from './pattern-books'
 import { dungeonMap } from './pattern-dungeon'
+import { lyricRecord } from './pattern-record'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -28,6 +29,7 @@ export type PatternKind =
   | 'stars'
   | 'books'
   | 'dungeon'
+  | 'record'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -61,7 +63,7 @@ export type PatternText = {
   check?: (text: string) => string | null
 }
 
-export const PATTERN_GROUPS = ['Nature', 'Geometry', 'Japan', 'Personal', 'Games'] as const
+export const PATTERN_GROUPS = ['Nature', 'Geometry', 'Japan', 'Personal', 'Technical', 'Games'] as const
 
 type PatternDefinition = {
   label: string
@@ -746,6 +748,29 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'numbers', label: 'Room numbers', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
     ],
     generate: dungeonMap,
+  },
+  record: {
+    label: 'Lyric record',
+    group: 'Personal',
+    hint: 'The words of a song as the groove of a record. Paste the lyrics; they always fill it.',
+    isFixed: true,
+    texts: [
+      { key: 'title', label: 'Song', default: 'Auld Lang Syne' },
+      { key: 'artist', label: 'By', default: 'Robert Burns' },
+      {
+        key: 'lyrics',
+        label: 'Lyrics',
+        kind: 'long',
+        default:
+          "Should auld acquaintance be forgot,\nand never brought to mind?\nShould auld acquaintance be forgot,\nand auld lang syne?\nFor auld lang syne, my jo,\nfor auld lang syne,\nwe'll tak' a cup o' kindness yet,\nfor auld lang syne.\nAnd surely ye'll be your pint-stoup!\nand surely I'll be mine!\nAnd we'll tak' a cup o' kindness yet,\nfor auld lang syne.",
+      },
+    ],
+    params: [
+      { key: 'largest', label: 'Largest letters', min: 1, max: 8, step: 0.1, default: 2.2, unit: 'mm' },
+      { key: 'spacing', label: 'Line spacing', min: 1.3, max: 3, step: 0.05, default: 1.75 },
+      { key: 'label', label: 'Label size', min: 15, max: 60, step: 1, default: 34, unit: '%' },
+    ],
+    generate: lyricRecord,
   },
 }
 
