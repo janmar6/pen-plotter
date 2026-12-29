@@ -90,7 +90,7 @@ function note(w: number, h: number, seed: number, v: Record<string, number>, tex
     paths.push(arc(x, y, 4.4 * u))
   }
   for (const [x, y] of corners) {
-    rosette(x, y, 7.4 * u, 0.62, 12, 6, 0)
+    rosette(x, y, 7.4 * u, 0.62, 12, 4, 0)
     cover.addShape(arc(x, y, 7.4 * u))
   }
 
@@ -128,11 +128,11 @@ function note(w: number, h: number, seed: number, v: Record<string, number>, tex
   }
   for (const k of [1, 1.05]) paths.push(ring(k))
   cover.addShape(ring(1.05))
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < 4; k++) {
     behind(
       Array.from({ length: 361 }, (_, i) => {
         const a = (i / 360) * Math.PI * 2
-        const d = 1.14 + 0.09 * Math.sin(a * 28 + (k / 6) * Math.PI * 2)
+        const d = 1.14 + 0.09 * Math.sin(a * 24 + (k / 4) * Math.PI * 2)
         return { x: oval.x + Math.cos(a) * oval.rx * d, y: oval.y + Math.sin(a) * oval.ry * d }
       }),
     )
@@ -151,7 +151,7 @@ function note(w: number, h: number, seed: number, v: Record<string, number>, tex
   const serial = (number: number) => lettering(`${letters} ${first + number}`, { x: w - rim - 1.8 * u, y: 19.6 * u, size: 2.1 * u, align: 'right', maxWidth: 17 * u })
   const [a, b, c, d] = [pick(9, 14), pick(16, 24), pick(5, 9), pick(2, 5)]
   // Small notes get fewer lines, or the ink would run together.
-  const lines = Math.max(3, Math.round((4 + v.fineness / 14) * Math.max(0.4, Math.min(1.7, u))))
+  const lines = Math.max(3, Math.round((3 + v.fineness / 16) * Math.max(0.4, Math.min(1.7, u))))
   const great = 13.4 * u
   rosette(heart.x, heart.y, great, 0.7, b, lines, d)
   rosette(heart.x, heart.y, great * 0.76, 0.42, a, lines, d)
@@ -172,11 +172,11 @@ function note(w: number, h: number, seed: number, v: Record<string, number>, tex
 
   // The border: waves woven round all four sides.
   const middle = rim / 2
-  for (let k = 0; k < 6; k++) {
-    const phase = (k / 6) * Math.PI * 2
+  for (let k = 0; k < 3; k++) {
+    const phase = (k / 3) * Math.PI * 2
     for (const isUpright of [false, true]) {
       const long = (isUpright ? h : w) - middle * 0.6
-      const waves = Math.round(long / (4.6 * u))
+      const waves = Math.round(long / (5.4 * u))
       for (const side of [middle, (isUpright ? w : h) - middle]) {
         behind(
           Array.from({ length: waves * 14 + 1 }, (_, i) => {

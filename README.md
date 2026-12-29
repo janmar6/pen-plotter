@@ -12,8 +12,9 @@ Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounte
 - **Fill patterns** — hatch, dots, and other pen-plottable fills inside closed shapes
 - **PNG import** — convert a photo into line art (edge extraction) or a halftone-style grid (circles, scribble, hatch), with interactive threshold/contrast controls and a brush to mask areas in or out
 - **Minecraft structures** — isometric drawings of villages, temples, bastions, end cities and more. Layouts are read in the browser from Mojang's download server and the [Minecraft Wiki](https://minecraft.wiki); no game files are included. Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft
-- **Technical drawings from 3D files** — open an STL, 3MF or OBJ and get a sheet with three views, a section, a 3D view, sizes, a hole table and a title block
+- **Technical drawings from 3D files** — open an STL, 3MF or OBJ and get a sheet with three views, a section, a 3D view, sizes, a hole table and a title block; or an engraving, or an exploded view of an assembly with a parts list
 - **Generative patterns** — mountains, plants, circuits, moiré, seas and piles of origami cranes, and more
+- **Made to order** — star maps, routes from GPX files, chess games, name mazes, Celtic knots, little rooms and other pieces that take your own words or data. See the [gallery](docs/gallery/README.md)
 - **Grid snap** — optional snapping on move/resize, toggle with `G`
 - **Page rotation** — rotate the whole paper (and its contents) 90° at a time from the Canvas menu
 - **Plot preview** — see the actual toolpath (draw vs. travel moves) before sending anything to the machine, with an estimated plot time

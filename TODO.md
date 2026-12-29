@@ -60,6 +60,9 @@ Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each a
 - [x] Origami cranes: a sea with waves, and a pile that fills the page or takes the shape of waves.
 - [x] Hokusai's great wave in pen lines, with spray that turns into paper cranes.
 - [x] Technical drawing from a 3D file (3D part tool): views, section, sizes, hole table.
+- [x] Twenty new pieces with a picture of each in `docs/gallery`.
+- [ ] Plot the gallery pieces on paper; so far they've only been checked on screen.
+- [ ] Shell plate and play money take a second or two to redraw. Move pattern drawing to a worker.
 - [ ] Open FreeCAD files (.FCStd) and STEP directly, without exporting first.
 - [x] Real Minecraft structures (Structure tool): villages, houses, ruined portals, temples, bastions, end cities, end island, outposts, shipwrecks, SkyBlock.
 - [ ] Several pens in one drawing (the dot screen picture uses three colours).
