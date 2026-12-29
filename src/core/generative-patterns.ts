@@ -13,6 +13,7 @@ import { BIKE_KINDS, bicycleDrawing, WHEELS } from './pattern-bicycle'
 import { chessGame } from './pattern-chess'
 import { readGame } from './chess-game'
 import { islandMap } from './pattern-island'
+import { MAZE_SHAPES, nameMaze } from './pattern-maze'
 import { strapwork, TILINGS, WINDOWS } from './pattern-strapwork'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
@@ -47,6 +48,7 @@ export type PatternKind =
   | 'bicycle'
   | 'chess'
   | 'island'
+  | 'maze'
   | 'strapwork'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
@@ -938,6 +940,22 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'sea', label: 'Lines along the coast', min: 0, max: 8, step: 1, default: 4 },
     ],
     generate: islandMap,
+  },
+  maze: {
+    label: 'Name maze',
+    group: 'Personal',
+    hint: 'A real maze with exactly one way through, in the shape of a name.',
+    texts: [
+      { key: 'name', label: 'Name, one word per line', kind: 'long', default: 'MILA\nLEO' },
+      { key: 'caption', label: 'Caption', default: 'Can you find the way?' },
+    ],
+    params: [
+      { key: 'shape', label: 'Shape', min: 0, max: 3, step: 1, default: 0, choices: MAZE_SHAPES },
+      { key: 'corridor', label: 'Corridor width', min: 1, max: 8, step: 0.1, default: 1.8, unit: 'mm' },
+      { key: 'weight', label: 'Letter thickness', min: 10, max: 100, step: 1, default: 50, unit: '%' },
+      { key: 'solution', label: 'Draw the way through', min: 0, max: 1, step: 1, default: 0, isSwitch: true },
+    ],
+    generate: nameMaze,
   },
   strapwork: {
     label: 'Star strapwork',
