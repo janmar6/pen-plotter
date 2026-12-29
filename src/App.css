@@ -1321,6 +1321,23 @@ body {
   cursor: text;
 }
 
+.blueprint-file {
+  position: relative;
+  text-align: center;
+  cursor: pointer;
+}
+
+.blueprint-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.blueprint-file:focus-within {
+  outline: 2px solid currentColor;
+}
+
 .structure-stage {
   position: relative;
 }

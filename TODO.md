@@ -56,6 +56,11 @@ Klipper only accepts G2/G3 with `[gcode_arcs]` turned on, and then splits each a
 - [x] Flow field.
 - [x] More patterns: contours, moiré, lenses, woven tiles, spirograph, pendulum.
 - [x] Patterns from inspiration pictures: plant, circuit, dot screen.
+- [x] Six different plants, and iteration 0.
+- [x] Origami cranes: a sea with waves, and a pile that fills the page or takes the shape of waves.
+- [x] Hokusai's great wave in pen lines, with spray that turns into paper cranes.
+- [x] Technical drawing from a 3D file (3D part tool): views, section, sizes, hole table.
+- [ ] Open FreeCAD files (.FCStd) and STEP directly, without exporting first.
 - [x] Real Minecraft structures (Structure tool): villages, houses, ruined portals, temples, bastions, end cities, end island, outposts, shipwrecks, SkyBlock.
 - [ ] Several pens in one drawing (the dot screen picture uses three colours).
 - [x] Plot patterns in the order they're generated, without shortening travel.

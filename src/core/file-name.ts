@@ -23,7 +23,7 @@ function describe(object: Drawable): string {
     case 'lineArt':
       if (object.pattern) return PATTERNS[object.pattern.kind]?.label.toLowerCase() ?? 'pattern'
       if (object.structure) return STRUCTURES[object.structure.kind]?.label.toLowerCase() ?? 'structure'
-      return object.source?.name ?? 'image'
+      return object.title ?? object.source?.name ?? 'image'
     case 'pixelGrid':
       return object.source?.name ?? 'image'
     case 'text':

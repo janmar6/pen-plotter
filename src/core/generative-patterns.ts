@@ -1,6 +1,8 @@
 import { circuit } from './pattern-circuit'
+import { cranePile, cranes, PILE_SHAPES } from './pattern-cranes'
 import { dotScreen } from './pattern-dots'
-import { plant } from './pattern-plant'
+import { plant, SPECIES } from './pattern-plant'
+import { greatWave } from './pattern-great-wave'
 import { clipToPage, createNoise, createRandom, joinEnds, layeredNoise } from './pattern-tools'
 import type { Point } from './scene-model'
 
@@ -17,6 +19,9 @@ export type PatternKind =
   | 'plant'
   | 'circuit'
   | 'dots'
+  | 'cranes'
+  | 'pile'
+  | 'wave'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -33,6 +38,8 @@ export type PatternParam = {
   step: number
   default: number
   unit?: string
+  /** Names to pick from in a menu; the value is the position in this list. */
+  choices?: string[]
 }
 
 type PatternDefinition = {
@@ -540,9 +547,18 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
     label: 'Plant',
     hint: 'One rule repeated: every branch grows into a smaller copy of the plant.',
     params: [
-      { key: 'iterations', label: 'Iterations', min: 1, max: 5, step: 1, default: 4 },
-      { key: 'stages', label: 'Stages shown', min: 1, max: 5, step: 1, default: 3 },
-      { key: 'angle', label: 'Branch angle', min: 3, max: 12, step: 0.1, default: 6.8, unit: '°' },
+      {
+        key: 'species',
+        label: 'Plant',
+        min: 0,
+        max: SPECIES.length - 1,
+        step: 1,
+        default: 0,
+        choices: SPECIES.map((s) => s.label),
+      },
+      { key: 'iterations', label: 'Iterations', min: 0, max: 5, step: 1, default: 4 },
+      { key: 'stages', label: 'Stages shown', min: 1, max: 6, step: 1, default: 5 },
+      { key: 'spread', label: 'Branch spread', min: 40, max: 180, step: 1, default: 100, unit: '%' },
       { key: 'lean', label: 'Lean', min: -3, max: 3, step: 0.1, default: 1.3 },
       { key: 'wild', label: 'Irregularity', min: 0, max: 100, step: 1, default: 10, unit: '%' },
     ],
@@ -571,6 +587,53 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'marks', label: 'Crosses and trails', min: 0, max: 100, step: 1, default: 60, unit: '%' },
     ],
     generate: dotScreen,
+  },
+  cranes: {
+    label: 'Crane sea',
+    hint: 'Origami cranes riding the waves, with a few in the air.',
+    params: [
+      { key: 'cranes', label: 'Cranes on the water', min: 0, max: 80, step: 1, default: 20 },
+      { key: 'flying', label: 'Cranes in the air', min: 0, max: 12, step: 1, default: 3 },
+      { key: 'size', label: 'Crane size', min: 12, max: 60, step: 1, default: 36, unit: 'mm' },
+      { key: 'shade', label: 'Paper shading', min: 0, max: 100, step: 1, default: 75, unit: '%' },
+      { key: 'waveHeight', label: 'Wave height', min: 0, max: 25, step: 0.5, default: 9, unit: 'mm' },
+      { key: 'wavelength', label: 'Wave length', min: 15, max: 120, step: 1, default: 48, unit: 'mm' },
+      { key: 'spacing', label: 'Line spacing', min: 0.8, max: 4, step: 0.1, default: 1.5, unit: 'mm' },
+      { key: 'sky', label: 'Sky', min: 0, max: 60, step: 1, default: 26, unit: '%' },
+      { key: 'sun', label: 'Sun size', min: 0, max: 80, step: 1, default: 40, unit: 'mm' },
+    ],
+    generate: cranes,
+  },
+  pile: {
+    label: 'Crane pile',
+    hint: 'Nothing but origami cranes, stacked until no paper shows.',
+    params: [
+      {
+        key: 'shape',
+        label: 'Shape',
+        min: 0,
+        max: PILE_SHAPES.length - 1,
+        step: 1,
+        default: 0,
+        choices: PILE_SHAPES,
+      },
+      { key: 'size', label: 'Crane size', min: 12, max: 60, step: 1, default: 30, unit: 'mm' },
+      { key: 'shade', label: 'Paper shading', min: 0, max: 100, step: 1, default: 75, unit: '%' },
+      { key: 'spray', label: 'Cranes in the spray', min: 0, max: 40, step: 1, default: 14 },
+    ],
+    generate: cranePile,
+  },
+  wave: {
+    label: 'Great wave',
+    hint: "Hokusai's print in pen lines. The spray turns into paper cranes. Best on a sideways page.",
+    params: [
+      { key: 'shade', label: 'Darkness', min: 0, max: 100, step: 1, default: 85, unit: '%' },
+      { key: 'cranes', label: 'Cranes', min: 0, max: 50, step: 1, default: 22 },
+      { key: 'size', label: 'Crane size', min: 50, max: 200, step: 5, default: 100, unit: '%' },
+      { key: 'drops', label: 'Drops', min: 0, max: 150, step: 1, default: 60 },
+      { key: 'position', label: 'Part shown', min: 0, max: 100, step: 1, default: 55, unit: '%' },
+    ],
+    generate: greatWave,
   },
 }
 

@@ -108,20 +108,34 @@ export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
             </div>
             <p className="png-import-grid-hint">{definition.hint}</p>
 
-            {definition.params.map((param) => (
-              <SliderRow
-                key={param.key}
-                label={param.label}
-                min={param.min}
-                max={param.max}
-                step={param.step}
-                value={settings.values[param.key] ?? param.default}
-                onChange={(value) =>
-                  setSettings({ ...settings, values: { ...settings.values, [param.key]: value } })
-                }
-                format={formatParam(param)}
-              />
-            ))}
+            {definition.params.map((param) => {
+              const value = settings.values[param.key] ?? param.default
+              const change = (next: number) =>
+                setSettings({ ...settings, values: { ...settings.values, [param.key]: next } })
+              return param.choices ? (
+                <label key={param.key}>
+                  {param.label}{' '}
+                  <select className="select-input" value={value} onChange={(e) => change(Number(e.target.value))}>
+                    {param.choices.map((name, i) => (
+                      <option key={name} value={i}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <SliderRow
+                  key={param.key}
+                  label={param.label}
+                  min={param.min}
+                  max={param.max}
+                  step={param.step}
+                  value={value}
+                  onChange={change}
+                  format={formatParam(param)}
+                />
+              )
+            })}
             {!editObject && (
               <SliderRow
                 label="Page margin"

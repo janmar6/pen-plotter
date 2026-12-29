@@ -125,6 +125,7 @@ function baseObjectLabel(object: Drawable): string {
       return 'Imported image'
     case 'lineArt':
       if (object.structure) return STRUCTURES[object.structure.kind]?.label ?? 'Structure'
+      if (object.title) return `Technical drawing · ${object.title}`
       return object.pattern
         ? `Pattern · ${PATTERNS[object.pattern.kind]?.label ?? 'custom'}`
         : 'Imported image · line art'

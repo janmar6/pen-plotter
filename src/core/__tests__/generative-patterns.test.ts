@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SPECIES } from '../pattern-plant'
 import { defaultPattern, generatePattern, PATTERN_KINDS, PATTERNS } from '../generative-patterns'
 
 describe('generative patterns', () => {
@@ -35,6 +36,30 @@ describe('generative patterns', () => {
       expect(generatePattern(defaultPattern(kind, 6), 100, 100)).not.toEqual(first)
     })
   }
+
+  SPECIES.forEach(({ label }, species) => {
+    it(`grows ${label} from a bare stem, inside its area`, () => {
+      let previous = 0
+      for (let iterations = 0; iterations <= 5; iterations++) {
+        const settings = defaultPattern('plant', 2)
+        Object.assign(settings.values, { species, iterations, stages: 1, wild: 100 })
+        const paths = generatePattern(settings, 100, 140)
+        if (iterations === 0) expect(paths).toHaveLength(1)
+        expect(paths.length).toBeGreaterThan(previous)
+        previous = paths.length
+        const isInside = (p: { x: number; y: number }) =>
+          p.x >= -1e-6 && p.x <= 100 + 1e-6 && p.y >= -1e-6 && p.y <= 140 + 1e-6
+        expect(paths.flat().every(isInside)).toBe(true)
+      }
+    })
+  })
+
+  it('keeps the branch angle of plants saved before there were several', () => {
+    const { spread: _, species: __, ...old } = defaultPattern('plant', 2).values
+    const draw = (values: Record<string, number>) => generatePattern({ kind: 'plant', seed: 2, values }, 90, 120)
+    expect(draw({ ...old, angle: 6.8 })).toEqual(draw(old))
+    expect(draw({ ...old, angle: 10 })).not.toEqual(draw(old))
+  })
 
   it('hides mountain lines behind the ones in front', () => {
     const settings = defaultPattern('terrain', 3)

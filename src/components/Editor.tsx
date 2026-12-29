@@ -46,6 +46,7 @@ import { NotebookGeneratorDialog } from './NotebookGeneratorDialog'
 import { PngImportDialog, type PngImportPayload } from './PngImportDialog'
 import { HandwritingDialog } from './HandwritingDialog'
 import { PatternDialog } from './PatternDialog'
+import { BlueprintDialog } from './BlueprintDialog'
 import { StructureDialog } from './StructureDialog'
 import { SaveFileDialog } from './SaveFileDialog'
 import { TextDialog, type TextDialogState } from './TextDialog'
@@ -64,6 +65,7 @@ export function Editor() {
   const [handwritingOpen, setHandwritingOpen] = useState(false)
   const [patternDialog, setPatternDialog] = useState<{ editObject?: LineArt } | null>(null)
   const [structureDialog, setStructureDialog] = useState<{ editObject?: LineArt } | null>(null)
+  const [blueprintDialog, setBlueprintDialog] = useState<{ file?: File } | null>(null)
   const [pngDialog, setPngDialog] = useState<PngDialogState>(null)
   const [notebookDialogOpen, setNotebookDialogOpen] = useState(false)
   const [dotCalibrationDialogOpen, setDotCalibrationDialogOpen] = useState(false)
@@ -82,6 +84,7 @@ export function Editor() {
     saveDialog !== null ||
     patternDialog !== null ||
     structureDialog !== null ||
+    blueprintDialog !== null ||
     handwritingOpen ||
     pngDialog !== null ||
     notebookDialogOpen ||
@@ -172,6 +175,11 @@ export function Editor() {
   const handleDroppedFiles = useCallback(
     async (files: FileList | File[]) => {
       if (dialogsOpen) return
+      const model = [...files].find((file) => /\.(stl|3mf|obj)$/i.test(file.name))
+      if (model) {
+        setBlueprintDialog({ file: model })
+        return
+      }
       const { image, project } = pickDroppedFile(files)
       if (project) {
         const loaded = await loadProjectFromFile(project)
@@ -257,6 +265,7 @@ export function Editor() {
       else addObject(art)
       setPatternDialog(null)
       setStructureDialog(null)
+      setBlueprintDialog(null)
     },
     [],
   )
@@ -307,7 +316,7 @@ export function Editor() {
     >
       {fileDragActive && (
         <div className="editor-drop-overlay" aria-hidden="true">
-          <p>Drop image to import · Drop .json to load project</p>
+          <p>Drop an image, a 3D file or a saved project</p>
         </div>
       )}
       <Toolbar
@@ -318,6 +327,7 @@ export function Editor() {
         onImportPng={openImageImport}
         onOpenPatterns={() => setPatternDialog({})}
         onOpenStructures={() => setStructureDialog({})}
+        onOpenBlueprint={() => setBlueprintDialog({})}
         onOpenHandwriting={() => setHandwritingOpen(true)}
         onOpenNotebookGenerator={() => setNotebookDialogOpen(true)}
         onOpenDotCalibration={() => setDotCalibrationDialogOpen(true)}
@@ -380,6 +390,13 @@ export function Editor() {
           editObject={structureDialog.editObject}
           onGenerate={handlePatternGenerate}
           onCancel={() => setStructureDialog(null)}
+        />
+      )}
+      {blueprintDialog && (
+        <BlueprintDialog
+          file={blueprintDialog.file}
+          onGenerate={handlePatternGenerate}
+          onCancel={() => setBlueprintDialog(null)}
         />
       )}
       {saveDialog && (

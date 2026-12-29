@@ -161,6 +161,8 @@ export type LineArt = DrawableBase & {
   source?: LineArtSource
   /** Set when the artwork was generated rather than traced from an image. */
   pattern?: PatternSettings
+  /** What it shows, when it isn't traced from an image; used to suggest file names. */
+  title?: string
   /** Set when it's a drawing of a Minecraft structure. */
   structure?: StructureSettings
 }

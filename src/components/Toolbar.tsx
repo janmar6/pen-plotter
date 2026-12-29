@@ -72,6 +72,7 @@ type ToolbarProps = {
   onImportPng?: (file: File) => void
   onOpenPatterns?: () => void
   onOpenStructures?: () => void
+  onOpenBlueprint?: () => void
   onOpenHandwriting?: () => void
   onOpenNotebookGenerator?: () => void
   onOpenDotCalibration?: () => void
@@ -86,6 +87,7 @@ export function Toolbar({
   onImportPng,
   onOpenPatterns,
   onOpenStructures,
+  onOpenBlueprint,
   onOpenHandwriting,
   onOpenNotebookGenerator,
   onOpenDotCalibration,
@@ -183,6 +185,15 @@ export function Toolbar({
             >
               <span className="tool-icon">⬢</span>
               <span className="tool-label">Structure</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="Make a technical drawing from a 3D file"
+              onClick={() => onOpenBlueprint?.()}
+            >
+              <span className="tool-icon">⊕</span>
+              <span className="tool-label">3D part</span>
             </button>
             <button
               type="button"
