@@ -13,6 +13,7 @@ import { BIKE_KINDS, bicycleDrawing, WHEELS } from './pattern-bicycle'
 import { chessGame } from './pattern-chess'
 import { readGame } from './chess-game'
 import { islandMap } from './pattern-island'
+import { strapwork, TILINGS, WINDOWS } from './pattern-strapwork'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -46,6 +47,7 @@ export type PatternKind =
   | 'bicycle'
   | 'chess'
   | 'island'
+  | 'strapwork'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -936,6 +938,22 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'sea', label: 'Lines along the coast', min: 0, max: 8, step: 1, default: 4 },
     ],
     generate: islandMap,
+  },
+  strapwork: {
+    label: 'Star strapwork',
+    group: 'Geometry',
+    hint: 'Interlaced stars like those on Moorish walls and doors. Every strap goes over, then under.',
+    isFixed: true,
+    params: [
+      { key: 'tiling', label: 'Stars', min: 0, max: 3, step: 1, default: 2, choices: TILINGS },
+      { key: 'window', label: 'Window', min: 0, max: 2, step: 1, default: 1, choices: WINDOWS },
+      { key: 'size', label: 'Tile size', min: 5, max: 40, step: 0.5, default: 13, unit: 'mm' },
+      { key: 'point', label: 'Sharpness', min: 35, max: 75, step: 1, default: 63, unit: '°' },
+      { key: 'strap', label: 'Strap width', min: 0, max: 6, step: 0.1, default: 1.6, unit: 'mm' },
+      { key: 'rings', label: 'Stars inside stars', min: 0, max: 8, step: 1, default: 2 },
+      { key: 'lean', label: 'Turn', min: 0, max: 90, step: 1, default: 0, unit: '°' },
+    ],
+    generate: strapwork,
   },
 }
 
