@@ -4,6 +4,7 @@ import { readPlace, starMap } from './pattern-stars'
 import { bookshelf } from './pattern-books'
 import { dungeonMap } from './pattern-dungeon'
 import { lyricRecord } from './pattern-record'
+import { moonCalendar } from './pattern-moons'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -30,6 +31,7 @@ export type PatternKind =
   | 'books'
   | 'dungeon'
   | 'record'
+  | 'moons'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -771,6 +773,21 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'label', label: 'Label size', min: 15, max: 60, step: 1, default: 34, unit: '%' },
     ],
     generate: lyricRecord,
+  },
+  moons: {
+    label: 'Moon calendar',
+    group: 'Personal',
+    hint: 'Every night of a year with the real Moon. Rays mark the full ones.',
+    isFixed: true,
+    texts: [{ key: 'title', label: 'Title (empty: the year)', default: '' }],
+    params: [
+      { key: 'year', label: 'Year', min: 1900, max: 2100, step: 1, default: 2027 },
+      { key: 'size', label: 'Moon size', min: 40, max: 95, step: 1, default: 72, unit: '%' },
+      { key: 'shade', label: 'Shading spacing', min: 0.25, max: 1, step: 0.05, default: 0.35, unit: 'mm' },
+      { key: 'full', label: 'Mark full moons', min: 0, max: 1, step: 1, default: 1, isSwitch: true },
+      { key: 'south', label: 'Seen from the south', min: 0, max: 1, step: 1, default: 0, isSwitch: true },
+    ],
+    generate: moonCalendar,
   },
 }
 
