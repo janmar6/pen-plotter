@@ -16,6 +16,7 @@ import { islandMap } from './pattern-island'
 import { MAZE_SHAPES, nameMaze } from './pattern-maze'
 import { strapwork, TILINGS, WINDOWS } from './pattern-strapwork'
 import { celticKnot, KNOT_LAYOUTS } from './pattern-knot'
+import { sashiko } from './pattern-sashiko'
 import { dotScreen } from './pattern-dots'
 import { plant, SPECIES } from './pattern-plant'
 import { greatWave } from './pattern-great-wave'
@@ -52,6 +53,7 @@ export type PatternKind =
   | 'maze'
   | 'strapwork'
   | 'knot'
+  | 'sashiko'
 
 /** Saved with the generated artwork so it can be reopened and adjusted. */
 export type PatternSettings = {
@@ -990,6 +992,18 @@ export const PATTERNS: Record<PatternKind, PatternDefinition> = {
       { key: 'ground', label: 'Dark background', min: 0, max: 100, step: 1, default: 85, unit: '%' },
     ],
     generate: celticKnot,
+  },
+  sashiko: {
+    label: 'Sashiko cloth',
+    group: 'Japan',
+    hint: 'A patched cloth, each patch sewn in another old Japanese stitch pattern. The pen lifts for every stitch.',
+    params: [
+      { key: 'patches', label: 'Patches', min: 1, max: 24, step: 1, default: 10 },
+      { key: 'size', label: 'Pattern size', min: 6, max: 30, step: 0.5, default: 11, unit: 'mm' },
+      { key: 'stitch', label: 'Stitch length', min: 1, max: 5, step: 0.1, default: 1.8, unit: 'mm' },
+      { key: 'names', label: 'Names of the patterns', min: 0, max: 1, step: 1, default: 0, isSwitch: true },
+    ],
+    generate: sashiko,
   },
 }
 
