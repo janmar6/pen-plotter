@@ -17,7 +17,7 @@ const ANGLE_STEP = Math.PI / 90
 const CELL = 3
 
 /** Leaves out lines that lie on top of earlier ones and joins the rest into long strokes. */
-class Lines {
+export class Lines {
   /** Earlier lines by direction and by the squares of the page they pass through. */
   private readonly near = new Map<number, Segment[]>()
 

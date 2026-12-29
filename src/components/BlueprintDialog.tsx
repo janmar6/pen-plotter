@@ -86,11 +86,23 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
     }
   }, [art, input])
 
-  const checkbox = (key: 'section' | 'hidden' | 'dimensions', label: string) => (
+  const isEngraving = settings.style === 'engraving'
+  const checkbox = (key: 'section' | 'hidden' | 'dimensions' | 'shadow', label: string) => (
     <label className="slider-label">
       <input type="checkbox" checked={settings[key]} onChange={(e) => change({ [key]: e.target.checked })} />
       {label}
     </label>
+  )
+  const angle = (key: 'around' | 'above' | 'light', label: string, min: number, max: number) => (
+    <SliderRow
+      label={label}
+      min={min}
+      max={max}
+      step={1}
+      value={settings[key]}
+      onChange={(value) => change({ [key]: value })}
+      format={(v) => `${v}°`}
+    />
   )
   const textField = (key: 'title' | 'drawnBy' | 'date', label: string) => (
     <label>
@@ -114,7 +126,7 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
           if (art && !busy) onGenerate(art)
         }}
       >
-        <h3>Technical drawing</h3>
+        <h3>3D part</h3>
         <div className="pattern-dialog-body">
           <div className="structure-stage">
             <canvas ref={canvasRef} className="pattern-preview" aria-label="Drawing preview" />
@@ -143,6 +155,20 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
               export all three. The file stays on this computer.
             </p>
 
+            <div className="pattern-kinds" role="group" aria-label="Style">
+              {(['drawing', 'engraving'] as const).map((style) => (
+                <button
+                  key={style}
+                  type="button"
+                  aria-pressed={settings.style === style}
+                  className={`line-art-mask-tool move${settings.style === style ? ' active' : ''}`}
+                  onClick={() => change({ style })}
+                >
+                  {style === 'drawing' ? 'Technical drawing' : 'Engraving'}
+                </button>
+              ))}
+            </div>
+
             <div className="line-art-mask-toolbar-row">
               <button
                 type="button"
@@ -159,49 +185,79 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
                 Tip over
               </button>
             </div>
-            {checkbox('dimensions', 'Sizes and holes')}
-            {checkbox('hidden', 'Hidden edges, dashed')}
-            {checkbox('section', 'Cut the side view open')}
-            {settings.section && (
-              <SliderRow
-                label="Where to cut"
-                min={0}
-                max={100}
-                step={1}
-                value={Math.round(settings.sectionAt * 100)}
-                onChange={(value) => change({ sectionAt: value / 100 })}
-                format={(v) => `${v}%`}
-              />
+            {isEngraving && (
+              <>
+                {angle('around', 'Seen from around', -180, 180)}
+                {angle('above', 'Seen from above', 0, 85)}
+                {angle('light', 'Light from', -180, 180)}
+                <SliderRow
+                  label="Darkness"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(settings.darkness * 100)}
+                  onChange={(value) => change({ darkness: value / 100 })}
+                  format={(v) => `${v}%`}
+                />
+                <SliderRow
+                  label="Closest lines"
+                  min={0.35}
+                  max={2}
+                  step={0.05}
+                  value={settings.lineMm}
+                  onChange={(value) => change({ lineMm: value })}
+                  format={(v) => `${v.toFixed(2)} mm`}
+                />
+                {checkbox('shadow', 'Shadow on the ground')}
+              </>
             )}
-            {settings.section && (
-              <SliderRow
-                label="Hatch spacing"
-                min={0.6}
-                max={4}
-                step={0.1}
-                value={settings.hatchMm}
-                onChange={(value) => change({ hatchMm: value })}
-                format={(v) => `${v.toFixed(1)} mm`}
-              />
+            {!isEngraving && (
+              <>
+                {checkbox('dimensions', 'Sizes and holes')}
+                {checkbox('hidden', 'Hidden edges, dashed')}
+                {checkbox('section', 'Cut the side view open')}
+                {settings.section && (
+                  <SliderRow
+                    label="Where to cut"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(settings.sectionAt * 100)}
+                    onChange={(value) => change({ sectionAt: value / 100 })}
+                    format={(v) => `${v}%`}
+                  />
+                )}
+                {settings.section && (
+                  <SliderRow
+                    label="Hatch spacing"
+                    min={0.6}
+                    max={4}
+                    step={0.1}
+                    value={settings.hatchMm}
+                    onChange={(value) => change({ hatchMm: value })}
+                    format={(v) => `${v.toFixed(1)} mm`}
+                  />
+                )}
+                <SliderRow
+                  label="Show edges sharper than"
+                  min={1}
+                  max={80}
+                  step={1}
+                  value={settings.edgeAngle}
+                  onChange={(value) => change({ edgeAngle: value })}
+                  format={(v) => `${v}°`}
+                />
+                <SliderRow
+                  label="Text size"
+                  min={1.4}
+                  max={4}
+                  step={0.1}
+                  value={settings.textMm}
+                  onChange={(value) => change({ textMm: value })}
+                  format={(v) => `${v.toFixed(1)} mm`}
+                />
+              </>
             )}
-            <SliderRow
-              label="Show edges sharper than"
-              min={1}
-              max={80}
-              step={1}
-              value={settings.edgeAngle}
-              onChange={(value) => change({ edgeAngle: value })}
-              format={(v) => `${v}°`}
-            />
-            <SliderRow
-              label="Text size"
-              min={1.4}
-              max={4}
-              step={0.1}
-              value={settings.textMm}
-              onChange={(value) => change({ textMm: value })}
-              format={(v) => `${v.toFixed(1)} mm`}
-            />
             <SliderRow
               label="Page margin"
               min={0}
@@ -213,20 +269,24 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
             />
 
             {textField('title', 'Name')}
-            {textField('drawnBy', 'Drawn by')}
-            {textField('date', 'Date')}
-            <label>
-              Material{' '}
-              <select
-                className="select-input"
-                value={settings.material}
-                onChange={(e) => change({ material: e.target.value })}
-              >
-                {Object.keys(MATERIALS).map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-            </label>
+            {!isEngraving && (
+              <>
+                {textField('drawnBy', 'Drawn by')}
+                {textField('date', 'Date')}
+                <label>
+                  Material{' '}
+                  <select
+                    className="select-input"
+                    value={settings.material}
+                    onChange={(e) => change({ material: e.target.value })}
+                  >
+                    {Object.keys(MATERIALS).map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
 
             {art && estimate.seconds != null && (
               <p className={`import-preview-estimate${estimate.busy || busy ? ' stale' : ''}`}>

@@ -189,7 +189,7 @@ export function Toolbar({
             <button
               type="button"
               className="tool-btn"
-              title="Make a technical drawing from a 3D file"
+              title="Make a technical drawing or an engraving from a 3D file"
               onClick={() => onOpenBlueprint?.()}
             >
               <span className="tool-icon">⊕</span>

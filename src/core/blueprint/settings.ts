@@ -11,6 +11,8 @@ export const MATERIALS: Record<string, number> = {
 }
 
 export type BlueprintSettings = {
+  /** A sheet with views and sizes, or one shaded picture. */
+  style: 'drawing' | 'engraving'
   title: string
   drawnBy: string
   date: string
@@ -28,9 +30,19 @@ export type BlueprintSettings = {
   edgeAngle: number
   hatchMm: number
   textMm: number
+  /** Engraving: where it's seen from, in degrees around and above. */
+  around: number
+  above: number
+  /** Where the light comes from, in degrees around the viewer. */
+  light: number
+  lineMm: number
+  /** 0 to 1. */
+  darkness: number
+  shadow: boolean
 }
 
 export const defaultBlueprint = (title: string): BlueprintSettings => ({
+  style: 'drawing',
   title,
   drawnBy: '',
   date: new Date().toLocaleDateString('en-CA'),
@@ -44,4 +56,10 @@ export const defaultBlueprint = (title: string): BlueprintSettings => ({
   edgeAngle: 25,
   hatchMm: 1.6,
   textMm: 2.2,
+  around: 35,
+  above: 28,
+  light: -50,
+  lineMm: 0.6,
+  darkness: 0.6,
+  shadow: true,
 })

@@ -1,4 +1,5 @@
 import type { Point } from '../scene-model'
+import { drawEngraving } from './engraving'
 import type { Mesh } from './mesh'
 import { readModel } from './model-files'
 import { sampleFlange } from './sample'
@@ -27,7 +28,8 @@ async function draw({ file, fileId, settings, widthMm, heightMm }: BlueprintInpu
   if (last?.fileId !== fileId) {
     last = { fileId, mesh: file ? await readModel(file.name, await file.arrayBuffer()) : sampleFlange() }
   }
-  return { paths: drawSheet(last.mesh, settings, widthMm, heightMm) }
+  const render = settings.style === 'engraving' ? drawEngraving : drawSheet
+  return { paths: render(last.mesh, settings, widthMm, heightMm) }
 }
 
 scope.onmessage = ({ data }) => {

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { drawEngraving } from '../blueprint/engraving'
 import { boundsOf, measure, type Mesh, meshFromTriangles } from '../blueprint/mesh'
 import { readModel } from '../blueprint/model-files'
 import { sampleFlange } from '../blueprint/sample'
 import { defaultBlueprint } from '../blueprint/settings'
 import { drawSheet } from '../blueprint/sheet'
 import { DIRECTIONS, drawView } from '../blueprint/view'
+import type { Point } from '../scene-model'
 
 const QUADS = ['0 4 6 2', '1 3 7 5', '0 1 5 4', '2 6 7 3', '0 2 3 1', '4 5 7 6'].map((q) => q.split(' ').map(Number))
 const corner = (i: number, x: number, y: number, z: number, w: number) => [x + (i & 1) * w, y + ((i >> 1) & 1) * w, z + (i >> 2) * w]
@@ -92,5 +94,28 @@ describe('technical drawings', () => {
   it('says what to do with files it cannot read', async () => {
     await expect(readModel('part.FCStd', encode('x'))).rejects.toThrow(/export/)
     await expect(readModel('empty.stl', encode('solid x'))).rejects.toThrow(/no 3D shape/)
+  })
+})
+
+describe('engraving', () => {
+  const draw = (changes: Partial<ReturnType<typeof defaultBlueprint>>) =>
+    drawEngraving(sampleFlange(), { ...defaultBlueprint('Flange'), style: 'engraving', ...changes }, 120, 160)
+  const inked = (paths: Point[][]) =>
+    paths.reduce((sum, path) => sum + path.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - path[i].x, p.y - path[i].y), 0), 0)
+
+  it('stays on the page from every side', () => {
+    for (const around of [-180, -60, 35, 90]) {
+      for (const above of [0, 28, 85]) {
+        const points = draw({ around, above }).flat()
+        expect(points.length).toBeGreaterThan(200)
+        expect(points.every((p) => p.x >= -1e-6 && p.x <= 120 + 1e-6 && p.y >= -1e-6 && p.y <= 160 + 1e-6)).toBe(true)
+      }
+    }
+  })
+
+  it('uses more ink when darker, and for a shadow', () => {
+    expect(inked(draw({ darkness: 1 }))).toBeGreaterThan(inked(draw({ darkness: 0.2 })) * 1.3)
+    const shadow = { light: -50, above: 28 }
+    expect(draw({ ...shadow, shadow: true })).not.toEqual(draw({ ...shadow, shadow: false }))
   })
 })
