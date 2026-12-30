@@ -799,6 +799,7 @@ body {
   top: -0.2rem;
   left: 100%;
   display: none;
+  width: max-content;
   min-width: 10.5rem;
   padding: 0.2rem 0;
   border: 2px solid var(--ink);
@@ -1485,7 +1486,7 @@ body {
   font-weight: 600;
 }
 
-[data-theme='dark'] .select-input {
+[data-theme='dark'] select.select-input {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23f5f0e6' stroke-width='2' fill='none' stroke-linecap='square'/%3E%3C/svg%3E");
 }
 
@@ -1665,10 +1666,34 @@ body {
   outline-offset: 1px;
 }
 
-.canvas-label {
+.canvas-status {
   position: absolute;
   bottom: 0.5rem;
   left: 0.75rem;
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.canvas-fit-btn {
+  padding: 0.2rem 0.45rem;
+  border: 2px solid var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+.canvas-fit-btn:hover {
+  background: var(--paper-dark);
+}
+
+.canvas-label {
   font-family: var(--font-display);
   font-size: 0.62rem;
   letter-spacing: 0.06em;
@@ -1690,13 +1715,16 @@ body {
   align-items: center;
   justify-content: center;
   z-index: 2000;
+  outline: none;
 }
 
 .text-dialog {
   background: var(--surface);
   border: 3px solid var(--ink);
   border-radius: var(--radius);
-  padding: 1.5rem;
+  --dialog-pad-y: 1.5rem;
+  --dialog-pad-x: 1.5rem;
+  padding: var(--dialog-pad-y) var(--dialog-pad-x);
   width: min(680px, 94vw);
   max-height: 92vh;
   overflow: hidden;
@@ -1745,6 +1773,19 @@ body {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
+}
+
+/* Always in view, however long the settings above them are. */
+.pattern-dialog > .text-dialog-actions,
+.handwriting-dialog > .text-dialog-actions,
+.png-import-dialog > .text-dialog-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--dialog-pad-y));
+  z-index: 2;
+  margin: 0 calc(-1 * var(--dialog-pad-x)) calc(-1 * var(--dialog-pad-y));
+  padding: 0.75rem var(--dialog-pad-x) 1rem;
+  border-top: 2px solid var(--ink);
+  background: var(--surface);
 }
 
 .notebook-dialog-footer {
@@ -1823,6 +1864,12 @@ body {
   margin: 0 auto;
   border: 2px solid var(--ink);
   box-shadow: var(--shadow);
+}
+
+/* Stays in view while the settings scroll. */
+.pattern-dialog-body > :first-child {
+  position: sticky;
+  top: 0;
 }
 
 .handwriting-dialog {
@@ -1913,7 +1960,8 @@ body {
   position: relative;
   width: min(1560px, 98vw);
   max-height: 96vh;
-  padding: 1rem 1.25rem;
+  --dialog-pad-y: 1rem;
+  --dialog-pad-x: 1.25rem;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -2048,6 +2096,54 @@ body {
   flex: 1;
 }
 
+.import-preview-viewport.picking {
+  cursor: crosshair;
+}
+
+.import-preview-surface canvas.faded {
+  opacity: 0.4;
+}
+
+.import-preview-surface canvas.on-photo {
+  mix-blend-mode: multiply;
+}
+
+.view-picker,
+.look-picker {
+  display: flex;
+}
+
+.view-picker > button,
+.look-picker > button {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.view-picker > button + button,
+.look-picker > button + button {
+  margin-left: -2px;
+}
+
+.view-picker > button.active,
+.look-picker > button.active {
+  z-index: 1;
+}
+
+.look-picker > button {
+  flex: 1;
+  padding: 0.55rem 0.2rem;
+}
+
+.line-art-note {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.line-art-note > p {
+  flex: 1;
+}
+
 .png-import-style-row {
   display: flex;
   align-items: flex-end;
@@ -2063,6 +2159,8 @@ body {
 }
 
 .mask-settings {
+  display: grid;
+  gap: 0.5rem;
   min-width: 0;
   margin: 0;
   padding: 0.45rem 0.6rem;
@@ -2083,7 +2181,11 @@ body {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  margin-bottom: 0.35rem;
+}
+
+.mask-settings-header > span {
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
 .mask-settings-header > label {
@@ -2163,7 +2265,10 @@ body {
   background: var(--paper-dark);
 }
 
-.line-art-mask-tool.move.active {
+.line-art-mask-tool.move.active,
+.line-art-mask-tool.pick.active,
+.line-art-mask-tool.cut.active,
+.line-art-mask-tool.restore.active {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
@@ -2234,7 +2339,7 @@ body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #fff;
+  color: var(--paper);
   background: var(--ink);
   padding: 0.15rem 0.4rem;
   pointer-events: none;

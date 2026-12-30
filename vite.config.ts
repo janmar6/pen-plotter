@@ -12,6 +12,8 @@ export default defineConfig(({ command }) => ({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  // Only loaded when a photo is opened; finding it that late would reload the page.
+  optimizeDeps: { include: ['@mediapipe/tasks-vision'] },
   server: {
     host: true,
     port: 5173,

@@ -1,6 +1,6 @@
 import type { CanvasSizeId, PageRotation } from './canvas-sizes'
 import { getCanvasSize } from './canvas-sizes'
-import type { Drawable, Point, Rectangle, TextObject } from './scene-model'
+import type { Drawable, Point, Rectangle, TextObject, LineArt } from './scene-model'
 
 export type Bounds = { minX: number; minY: number; maxX: number; maxY: number }
 
@@ -275,22 +275,36 @@ export function applyRotationDelta(
         turnedDeg: normalizeDegrees(getObjectRotation(object) + deltaDeg),
       }
     case 'pixelGrid': {
-      const [origin] = transformPoints([{ x: object.x, y: object.y }], pivot, deltaDeg, 1, 1)
-      return { x: origin.x, y: origin.y }
+      // The grid itself stays upright around its middle; `turnedDeg` turns what it draws.
+      const halfW = (object.cols * object.cellWidthMm) / 2
+      const halfH = (object.rows * object.cellHeightMm) / 2
+      const middle = { x: object.x + halfW, y: object.y + halfH }
+      const [moved] = transformPoints([middle], pivot, deltaDeg, 1, 1)
+      return {
+        x: moved.x - halfW,
+        y: moved.y - halfH,
+        turnedDeg: normalizeDegrees(getObjectRotation(object) + deltaDeg),
+      }
     }
     case 'lineArt': {
-      const worldPaths = object.paths.map((path) =>
-        path.map((p) => ({ x: p.x + object.x, y: p.y + object.y })),
-      )
-      const rotated = worldPaths.map((path) => transformPoints(path, pivot, deltaDeg, 1, 1))
-      const allPts = rotated.flat()
-      const minX = Math.min(...allPts.map((p) => p.x))
-      const minY = Math.min(...allPts.map((p) => p.y))
+      const upright = object.uprightMm ?? { width: object.widthMm, height: object.heightMm }
+      const turnedDeg = normalizeDegrees(getObjectRotation(object) + deltaDeg)
+      const [cos, sin] = [Math.abs(Math.cos((turnedDeg * Math.PI) / 180)), Math.abs(Math.sin((turnedDeg * Math.PI) / 180))]
+      const widthMm = upright.width * cos + upright.height * sin
+      const heightMm = upright.width * sin + upright.height * cos
+      const [middle] = transformPoints([{ x: object.x + object.widthMm / 2, y: object.y + object.heightMm / 2 }], pivot, deltaDeg, 1, 1)
+      const [x, y] = [middle.x - widthMm / 2, middle.y - heightMm / 2]
       return {
-        x: minX,
-        y: minY,
-        turnedDeg: normalizeDegrees(getObjectRotation(object) + deltaDeg),
-        paths: rotated.map((path) => path.map((p) => ({ x: p.x - minX, y: p.y - minY }))),
+        x,
+        y,
+        widthMm,
+        heightMm,
+        uprightMm: upright,
+        turnedDeg,
+        paths: object.paths.map((path) => {
+          const world = path.map((p) => ({ x: p.x + object.x, y: p.y + object.y }))
+          return transformPoints(world, pivot, deltaDeg, 1, 1).map((p) => ({ x: p.x - x, y: p.y - y }))
+        }),
       }
     }
     default:
@@ -300,6 +314,13 @@ export function applyRotationDelta(
 
 const normalizeDegrees = (deg: number): number => ((deg % 360) + 360) % 360
 
+/** Line art with the frame it had before it was turned, around the same middle. For editing it upright. */
+export function uprightLineArt(art: LineArt): LineArt {
+  if (!art.uprightMm) return art
+  const { width, height } = art.uprightMm
+  return { ...art, x: art.x + (art.widthMm - width) / 2, y: art.y + (art.heightMm - height) / 2, widthMm: width, heightMm: height }
+}
+
 export function getObjectRotation(object: Drawable): number {
   switch (object.type) {
     case 'rectangle':
@@ -308,6 +329,7 @@ export function getObjectRotation(object: Drawable): number {
       return object.rotation ?? 0
     case 'polyline':
     case 'polygon':
+    case 'pixelGrid':
     case 'lineArt':
       return object.turnedDeg ?? 0
     default:
@@ -417,14 +439,14 @@ export function getObjectPoints(object: Drawable): Point[] {
       return object.paths.flatMap((path) =>
         path.map((p) => ({ x: p.x + object.position.x, y: p.y + object.position.y })),
       )
-    case 'pixelGrid':
-      return [
-        { x: object.x, y: object.y },
-        {
-          x: object.x + object.cols * object.cellWidthMm,
-          y: object.y + object.rows * object.cellHeightMm,
-        },
-      ]
+    case 'pixelGrid': {
+      const { x, y } = object
+      const right = x + object.cols * object.cellWidthMm
+      const bottom = y + object.rows * object.cellHeightMm
+      const corners = [{ x, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }]
+      const middle = { x: (x + right) / 2, y: (y + bottom) / 2 }
+      return transformPoints(corners, middle, object.turnedDeg ?? 0, 1, 1)
+    }
     case 'lineArt':
       return [
         { x: object.x, y: object.y },
@@ -577,17 +599,15 @@ export function transformObject(
     }
     case 'pixelGrid': {
       const uniform = (Math.abs(scaleX) + Math.abs(scaleY)) / 2
-      const [origin] = transformPoints(
-        [{ x: object.x, y: object.y }],
-        center,
-        rotationDeg,
-        scaleX,
-        scaleY,
-      )
+      // Placed by the corner of the box you see, which isn't the grid's own corner once it's turned.
+      const box = getObjectBounds(object)!
+      const [corner] = transformPoints([{ x: box.minX, y: box.minY }], center, rotationDeg, scaleX, scaleY)
+      const middleX = corner.x + ((box.maxX - box.minX) * uniform) / 2
+      const middleY = corner.y + ((box.maxY - box.minY) * uniform) / 2
       return {
         ...object,
-        x: origin.x,
-        y: origin.y,
+        x: middleX - (object.cols * object.cellWidthMm * uniform) / 2,
+        y: middleY - (object.rows * object.cellHeightMm * uniform) / 2,
         cellWidthMm: object.cellWidthMm * uniform,
         cellHeightMm: object.cellHeightMm * uniform,
       }
@@ -599,12 +619,15 @@ export function transformObject(
       const newPaths = worldPaths.map((path) =>
         transformPoints(path, center, rotationDeg, scaleX, scaleY),
       )
-      const allPts = newPaths.flat()
-      if (allPts.length === 0) return object
-      const minX = Math.min(...allPts.map((p) => p.x))
-      const minY = Math.min(...allPts.map((p) => p.y))
-      const maxX = Math.max(...allPts.map((p) => p.x))
-      const maxY = Math.max(...allPts.map((p) => p.y))
+      // The frame, not the lines: a photo with its background cut away doesn't reach its edges.
+      const right = object.x + object.widthMm
+      const bottom = object.y + object.heightMm
+      const corners = [{ x: object.x, y: object.y }, { x: right, y: object.y }, { x: right, y: bottom }, { x: object.x, y: bottom }]
+      const frame = transformPoints(corners, center, rotationDeg, scaleX, scaleY)
+      const minX = Math.min(...frame.map((p) => p.x))
+      const minY = Math.min(...frame.map((p) => p.y))
+      const maxX = Math.max(...frame.map((p) => p.x))
+      const maxY = Math.max(...frame.map((p) => p.y))
       const lineArtUniform = (Math.abs(scaleX) + Math.abs(scaleY)) / 2
       return {
         ...object,
@@ -612,6 +635,9 @@ export function transformObject(
         y: minY,
         widthMm: Math.max(0.1, maxX - minX),
         heightMm: Math.max(0.1, maxY - minY),
+        ...(object.uprightMm
+          ? { uprightMm: { width: object.uprightMm.width * lineArtUniform, height: object.uprightMm.height * lineArtUniform } }
+          : {}),
         paths: newPaths.map((path) =>
           path.map((p) => ({ x: p.x - minX, y: p.y - minY })),
         ),
@@ -625,6 +651,8 @@ export function transformObject(
                 ...object.source.settings,
                 simplify: object.source.settings.simplify * lineArtUniform,
                 minLineLength: object.source.settings.minLineLength * lineArtUniform,
+                // Not there yet in older drawings.
+                ...(object.source.settings.cleanUp != null ? { cleanUp: object.source.settings.cleanUp * lineArtUniform } : {}),
               },
             }
           : object.source,

@@ -18,7 +18,8 @@ type PlotDurationButtonProps = {
 export function PlotDurationButton({ previewOpen, onClick }: PlotDurationButtonProps) {
   const { preview } = usePlotPlayback()
 
-  if (preview.totalDurationSec <= 0) return null
+  // Always there in the preview, since it's the way back.
+  if (preview.totalDurationSec <= 0 && !previewOpen) return null
 
   return (
     <button

@@ -10,6 +10,7 @@ import type { LineArt } from '@/core/scene-model'
 import { useBlueprint } from '@/hooks/useBlueprint'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { usePlotEstimate } from '@/hooks/usePlotEstimate'
+import { DialogOverlay } from './DialogOverlay'
 
 type Props = {
   /** A model that was dropped onto the page. */
@@ -119,10 +120,9 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
   )
 
   return (
-    <div className="text-dialog-overlay" onClick={onCancel}>
+    <DialogOverlay onClose={onCancel}>
       <form
         className="text-dialog pattern-dialog"
-        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
           if (art && !busy) onGenerate(art)
@@ -329,6 +329,6 @@ export function BlueprintDialog({ file, onGenerate, onCancel }: Props) {
           </button>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

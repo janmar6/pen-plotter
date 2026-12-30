@@ -1,6 +1,21 @@
+import { hitomezashi, SASHIKO_IDS, sashikoPattern, sew, type SashikoId } from './pattern-sashiko'
 import type { Circle, Drawable, Point, Polygon, Rectangle } from './scene-model'
 
-export type FillPatternId = 'none' | 'dots' | 'hex' | 'hexLines' | 'square' | 'circles' | 'labyrinth'
+export type FillPatternId =
+  | 'none'
+  | 'dots'
+  | 'hex'
+  | 'hexLines'
+  | 'square'
+  | 'circles'
+  | 'labyrinth'
+  | SashikoId
+  | 'hitomezashi'
+
+export const isSashiko = (pattern: FillPatternId): pattern is SashikoId => (SASHIKO_IDS as readonly string[]).includes(pattern)
+
+/** Patterns that come out differently every time. */
+export const isRandomFill = (pattern: FillPatternId | undefined) => pattern === 'labyrinth' || pattern === 'hitomezashi'
 
 export type FillStyle = {
   pattern: Exclude<FillPatternId, 'none'>
@@ -15,13 +30,18 @@ export type FillStyle = {
   offsetY?: number
   /** Hide shape outline; plot/export fill pattern only. */
   hideOutline?: boolean
-  /** Random seed for labyrinth maze generation. */
+  /** Sashiko patterns as separate stitches instead of whole lines. */
+  isStitched?: boolean
+  /** Random seed for the labyrinth and one-stitch patterns. */
   labyrinthSeed?: number
 }
 
 export const DEFAULT_PATTERN_SIZE_MM = 5
 export const DEFAULT_CIRCLE_SIZE_MM = 2
 export const DEFAULT_DOT_SIZE_MM = 0.25
+
+/** Length of one stitch in sashiko patterns. */
+const STITCH_MM = 1.8
 
 /** Cap on maze grid cols/rows — bounds worst-case cost for very fine spacing on large shapes. */
 const LABYRINTH_MAX_CELLS = 300
@@ -556,6 +576,22 @@ export function generateFillPattern(boundary: Point[], fill: FillStyle): FillPat
       const trails = generateLabyrinthTrails(x0, y0, cols, rows, pitch, seed)
       for (const trail of trails) {
         pushClippedPolyline(paths, trail, boundary)
+      }
+      break
+    }
+    default: {
+      // Whole repeats before the shape, so moving the pattern never leaves a gap.
+      const unit = Math.max(2, pitch * 2)
+      const start = { x: minX - unit * 2 + ox, y: minY - unit * 2 + oy }
+      const [w, h] = [maxX - minX + unit * 4, maxY - minY + unit * 4]
+      const lines = isSashiko(fill.pattern)
+        ? sashikoPattern(fill.pattern, w, h, unit)
+        : hitomezashi(w, h, Math.max(1, pitch * 0.6), fill.labyrinthSeed ?? 1)
+      for (const line of lines) {
+        pushClippedPolyline(paths, line.map((p) => ({ x: p.x + start.x, y: p.y + start.y })), boundary)
+      }
+      if (isSashiko(fill.pattern) && fill.isStitched) {
+        return paths.flatMap((path) => sew(path.points, STITCH_MM).map((points) => ({ points })))
       }
       break
     }

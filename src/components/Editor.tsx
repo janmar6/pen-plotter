@@ -1,21 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getPaperDimensions } from '@/core/canvas-sizes'
 import {
-  canCopySelectedImage,
-  copySelectedImageToClipboard,
+  copiedObjects,
+  copyObjects,
+  forgetCopiedImage,
   imageFileFromClipboard,
   MAX_PASTED_TEXT,
   textFromClipboard,
 } from '@/core/clipboard-image'
 import { isFileDrag, loadProjectFromFile, pickDroppedFile } from '@/core/file-drop'
-import { HANDWRITING_LINE_SPACING, type LineArt, type PixelGrid, type Point } from '@/core/scene-model'
+import { HANDWRITING_LINE_SPACING, type Drawable, type LineArt, type PixelGrid, type Point } from '@/core/scene-model'
+import { applyRotationDelta, uprightLineArt } from '@/core/geometry'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { isTextEntryTarget } from '@/hooks/useKeyboardShortcuts'
 import {
+  addCopies,
   addObject,
   addObjects,
   addText,
   clearScene,
+  getSelectedObjects,
+  getState,
+  removeSelected,
   setCanvasSize,
   setFileName,
   setFontSize,
@@ -59,7 +65,7 @@ type PngDialogState =
   | null
 
 export function Editor() {
-  const { fontSize, canvasSize, pageRotation, scene, selectedIds, fileName } = useEditorStore()
+  const { fontSize, canvasSize, pageRotation, scene, fileName } = useEditorStore()
   const [textDialog, setTextDialog] = useState<TextDialogState>(null)
   const [saveDialog, setSaveDialog] = useState<'project' | 'gcode' | null>(null)
   const [handwritingOpen, setHandwritingOpen] = useState(false)
@@ -74,6 +80,7 @@ export function Editor() {
     null,
   )
   const notebookResolverRef = useRef<((didGenerate: boolean) => void) | null>(null)
+  const [newCanvasConfirm, setNewCanvasConfirm] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const closePreview = useCallback(() => setPreviewOpen(false), [])
   const [fileDragActive, setFileDragActive] = useState(false)
@@ -89,6 +96,7 @@ export function Editor() {
     pngDialog !== null ||
     notebookDialogOpen ||
     notebookClearConfirm !== null ||
+    newCanvasConfirm ||
     dotCalibrationDialogOpen ||
     speedCalibrationDialogOpen
 
@@ -196,6 +204,13 @@ export function Editor() {
       if (dialogsOpen) return
       if (isTextEntryTarget(event.target)) return
       const file = imageFileFromClipboard(event.clipboardData)
+      const copies = copiedObjects(event.clipboardData, file !== null)
+      if (copies) {
+        event.preventDefault()
+        setPreviewOpen(false)
+        addCopies(copies.objects, copies.step)
+        return
+      }
       const text = textFromClipboard(event.clipboardData)
       // Word and Excel copy a picture along with the text; copied image files only bring their name.
       if (file && !/\s/.test(text)) {
@@ -214,22 +229,27 @@ export function Editor() {
       addText(text)
     }
 
-    const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey
-      if (!mod || event.key.toLowerCase() !== 'c') return
-      if (dialogsOpen || isTextEntryTarget(event.target)) return
-      if (!canCopySelectedImage(scene, selectedIds)) return
+    const onCopy = (event: ClipboardEvent) => {
+      if (dialogsOpen || previewOpen || isTextEntryTarget(event.target)) return
+      const objects = getSelectedObjects()
+      if (objects.length === 0 || !event.clipboardData) return
       event.preventDefault()
-      void copySelectedImageToClipboard(scene, selectedIds)
+      copyObjects(objects, event.clipboardData)
+      if (event.type === 'cut') removeSelected()
     }
 
     globalThis.addEventListener('paste', onPaste)
-    globalThis.addEventListener('keydown', onKeyDown, true)
+    globalThis.addEventListener('copy', onCopy)
+    globalThis.addEventListener('cut', onCopy)
+    // Whatever is copied in another program is newer than what was copied here.
+    globalThis.addEventListener('blur', forgetCopiedImage)
     return () => {
       globalThis.removeEventListener('paste', onPaste)
-      globalThis.removeEventListener('keydown', onKeyDown, true)
+      globalThis.removeEventListener('copy', onCopy)
+      globalThis.removeEventListener('cut', onCopy)
+      globalThis.removeEventListener('blur', forgetCopiedImage)
     }
-  }, [dialogsOpen, openImageImport, scene, selectedIds])
+  }, [dialogsOpen, openImageImport, previewOpen])
 
   const handleTextClick = useCallback((position: Point) => {
     setTextDialog({ mode: 'place', position })
@@ -250,24 +270,35 @@ export function Editor() {
     updateTextContent(id, content)
   }, [])
 
-  const handlePngImport = useCallback((payload: PngImportPayload, editId?: string) => {
-    const object = payload.object
-    if (editId) {
-      updateObject(editId, { ...object, turnedDeg: undefined })
-    } else {
-      addObject(object)
+  /** The dialogs show turned images and artwork upright, so the result is turned back the way it was. */
+  const replaceArt = useCallback((id: string, art: PngImportPayload['object']) => {
+    const edited = { ...art, turnedDeg: undefined, ...(art.type === 'lineArt' ? { uprightMm: undefined } : {}) } as Drawable
+    const before = getState().scene.objects.find((o) => o.id === id)
+    const turn = before?.type === 'pixelGrid' || before?.type === 'lineArt' ? (before.turnedDeg ?? 0) : 0
+    const pivot = {
+      x: art.x + ('cols' in art ? art.cols * art.cellWidthMm : art.widthMm) / 2,
+      y: art.y + ('rows' in art ? art.rows * art.cellHeightMm : art.heightMm) / 2,
     }
+    updateObject(id, turn ? ({ ...edited, ...applyRotationDelta(edited, pivot, turn) } as Drawable) : edited)
   }, [])
+
+  const handlePngImport = useCallback(
+    ({ object }: PngImportPayload, editId?: string) => {
+      if (editId) replaceArt(editId, object)
+      else addObject(object)
+    },
+    [replaceArt],
+  )
 
   const handlePatternGenerate = useCallback(
     (art: Omit<LineArt, 'id' | 'stroke'>, editId?: string) => {
-      if (editId) updateObject(editId, { ...art, turnedDeg: undefined })
+      if (editId) replaceArt(editId, art)
       else addObject(art)
       setPatternDialog(null)
       setStructureDialog(null)
       setBlueprintDialog(null)
     },
-    [],
+    [replaceArt],
   )
 
   const handlePixelGridEdit = useCallback((grid: PixelGrid) => {
@@ -276,9 +307,10 @@ export function Editor() {
   }, [])
 
   const handleLineArtEdit = useCallback((art: LineArt) => {
-    if (art.pattern && art.pattern.kind in PATTERNS) setPatternDialog({ editObject: art })
-    else if (art.structure && art.structure.kind in STRUCTURES) setStructureDialog({ editObject: art })
-    else if (art.source) setPngDialog({ mode: 'edit', object: art })
+    const upright = uprightLineArt(art)
+    if (art.pattern && art.pattern.kind in PATTERNS) setPatternDialog({ editObject: upright })
+    else if (art.structure && art.structure.kind in STRUCTURES) setStructureDialog({ editObject: upright })
+    else if (art.source) setPngDialog({ mode: 'edit', object: upright })
   }, [])
 
   const paper = getPaperDimensions(canvasSize, pageRotation)
@@ -341,7 +373,7 @@ export function Editor() {
         ) : (
           <>
             <WorkspaceMenuBar
-              onOpenPreview={() => setPreviewOpen(true)}
+              onNewCanvas={() => (scene.objects.length > 0 ? setNewCanvasConfirm(true) : clearScene())}
               onSaveProject={() => setSaveDialog('project')}
               onExportGcode={startGcodeExport}
             />
@@ -443,6 +475,18 @@ export function Editor() {
       )}
       {speedCalibrationDialogOpen && (
         <SpeedCalibrationDialog onCancel={() => setSpeedCalibrationDialogOpen(false)} />
+      )}
+      {newCanvasConfirm && (
+        <ConfirmDialog
+          title="Start a new canvas?"
+          message="This clears the page. Undo brings the drawing back."
+          yesLabel="Clear page"
+          onYes={() => {
+            clearScene()
+            setNewCanvasConfirm(false)
+          }}
+          onCancel={() => setNewCanvasConfirm(false)}
+        />
       )}
       {notebookClearConfirm && (
         <ConfirmDialog

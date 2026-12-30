@@ -1,9 +1,16 @@
 import { useEffect } from 'react'
+import { isDialogOpen } from './dialog-open'
 import {
+  addCopies,
+  applyTranslateSelection,
+  beginGesture,
   cancelDimensionEdit,
+  endGesture,
+  getSelectedObjects,
   getState,
   redo,
   removeSelected,
+  selectAll,
   setGridSnapEnabled,
   setTool,
   undo,
@@ -11,6 +18,25 @@ import {
 
 type ShortcutOptions = {
   onEscape?: () => void
+  onFitPage?: () => void
+}
+
+const NUDGE_MM = 1
+const NUDGE_FAR_MM = 10
+const NUDGES: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+}
+
+let nudging = false
+
+/** Holding an arrow key down is one undo step. */
+function stopNudging() {
+  if (!nudging) return
+  nudging = false
+  endGesture()
 }
 
 export function isTextEntryTarget(target: EventTarget | null): boolean {
@@ -33,6 +59,9 @@ function isDimensionInputTarget(target: EventTarget | null): boolean {
 }
 
 function handleKeyboardShortcut(e: KeyboardEvent, options: ShortcutOptions = {}): void {
+  if (isDialogOpen()) return
+  const nudge = NUDGES[e.key]
+  if (!nudge) stopNudging()
   const typing = isTextEntryTarget(e.target)
 
   if (e.key === 'Escape') {
@@ -61,6 +90,35 @@ function handleKeyboardShortcut(e: KeyboardEvent, options: ShortcutOptions = {})
     return
   }
 
+  if (mod && key === 'a' && !e.shiftKey) {
+    if (typing) return
+    e.preventDefault()
+    selectAll()
+    return
+  }
+
+  if (mod && key === 'd' && !e.shiftKey) {
+    if (typing) return
+    e.preventDefault()
+    addCopies(getSelectedObjects())
+    return
+  }
+
+  if (nudge && !mod && !e.altKey) {
+    // Sliders use the arrow keys too.
+    if (typing || (e.target instanceof HTMLElement && e.target.closest('input'))) return
+    const { selectedIds, gridSnapEnabled, gridSizeMm } = getState()
+    if (selectedIds.length === 0) return
+    e.preventDefault()
+    if (!nudging) {
+      nudging = true
+      beginGesture()
+    }
+    const step = e.shiftKey ? NUDGE_FAR_MM : gridSnapEnabled ? gridSizeMm : NUDGE_MM
+    applyTranslateSelection(nudge[0] * step, nudge[1] * step)
+    return
+  }
+
   if (e.key === 'Delete' || e.key === 'Backspace') {
     if (typing || isDimensionInputTarget(e.target)) return
     e.preventDefault()
@@ -71,15 +129,34 @@ function handleKeyboardShortcut(e: KeyboardEvent, options: ShortcutOptions = {})
     if (typing) return
     e.preventDefault()
     setGridSnapEnabled(!getState().gridSnapEnabled)
+    return
+  }
+
+  if (key === 'f' && !mod && !e.altKey) {
+    if (typing) return
+    e.preventDefault()
+    options.onFitPage?.()
   }
 }
 
 export function useKeyboardShortcuts(options: ShortcutOptions = {}) {
-  const { onEscape } = options
+  const { onEscape, onFitPage } = options
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => handleKeyboardShortcut(e, { onEscape })
+    const handler = (e: KeyboardEvent) => handleKeyboardShortcut(e, { onEscape, onFitPage })
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key in NUDGES) stopNudging()
+    }
     window.addEventListener('keydown', handler, true)
-    return () => window.removeEventListener('keydown', handler, true)
-  }, [onEscape])
+    window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('mousedown', stopNudging, true)
+    window.addEventListener('blur', stopNudging)
+    return () => {
+      stopNudging()
+      window.removeEventListener('keydown', handler, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('mousedown', stopNudging, true)
+      window.removeEventListener('blur', stopNudging)
+    }
+  }, [onEscape, onFitPage])
 }

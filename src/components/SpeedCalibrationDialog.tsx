@@ -6,6 +6,7 @@ import {
   speedChartSizeMm,
   type SpeedCalibrationOptions,
 } from '@/core/speed-calibration'
+import { DialogOverlay } from './DialogOverlay'
 
 type Props = {
   onCancel: () => void
@@ -31,10 +32,9 @@ export function SpeedCalibrationDialog({ onCancel }: Props) {
   }
 
   return (
-    <div className="text-dialog-overlay" onClick={onCancel}>
+    <DialogOverlay onClose={onCancel}>
       <form
         className="text-dialog"
-        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
           if (canGenerate) handleDownload()
@@ -99,6 +99,6 @@ export function SpeedCalibrationDialog({ onCancel }: Props) {
           </button>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

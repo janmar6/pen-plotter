@@ -1,6 +1,7 @@
 import type { LineArt, LineArtSettings, PixelArtStyle, PixelGrid, PixelGridSource, Point } from './scene-model'
 import { PEN_VISUAL_WIDTH } from './scene-model'
 import { normalizeLineArtSettings } from './line-art'
+import { transformPoints } from './geometry'
 
 export type ImportStyleId = PixelArtStyle['kind'] | 'lineArt'
 
@@ -608,10 +609,40 @@ const expandedGrids = new WeakMap<PixelGrid, PixelPlotPrimitive[]>()
 export function expandPixelGrid(grid: PixelGrid): PixelPlotPrimitive[] {
   let primitives = expandedGrids.get(grid)
   if (!primitives) {
-    primitives = buildPrimitives(grid)
+    primitives = turnPrimitives(buildPrimitives(grid), grid)
     expandedGrids.set(grid, primitives)
   }
   return primitives
+}
+
+/** Turns the drawing around the middle of its grid. */
+function turnPrimitives(primitives: PixelPlotPrimitive[], grid: PixelGrid): PixelPlotPrimitive[] {
+  const deg = grid.turnedDeg ?? 0
+  if (deg === 0) return primitives
+  const middle = {
+    x: grid.x + (grid.cols * grid.cellWidthMm) / 2,
+    y: grid.y + (grid.rows * grid.cellHeightMm) / 2,
+  }
+  const turn = (points: Point[]) => transformPoints(points, middle, deg, 1, 1)
+  return primitives.map((prim) => {
+    switch (prim.type) {
+      case 'circle':
+      case 'dot':
+        return { ...prim, center: turn([prim.center])[0] }
+      case 'segment': {
+        const [a, b] = turn([prim.a, prim.b])
+        return { type: 'segment', a, b }
+      }
+      case 'path':
+        return { type: 'path', points: turn(prim.points) }
+      case 'rect': {
+        const { x, y, width, height } = prim
+        const corners = [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }]
+        const turned = turn(corners)
+        return { type: 'path', points: [...turned, turned[0]] }
+      }
+    }
+  })
 }
 
 function buildPrimitives(grid: PixelGrid): PixelPlotPrimitive[] {

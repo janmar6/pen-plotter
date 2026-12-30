@@ -3,10 +3,11 @@ import {
   lineArtDetail,
   normalizeLineArtSettings,
   processLineArt,
-  thinEdges,
-  traceEdgePaths,
+
+
   withLineArtDetail,
 } from '../line-art'
+import { thinEdges, traceEdgePaths } from '../line-art-pixels'
 import { createEmptyLineArtMask, paintLineArtMask } from '../line-art-mask'
 import { expandPixelGrid } from '../pixel-art'
 import type { PixelGrid, Point } from '../scene-model'

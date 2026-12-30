@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { cleanFileName } from '@/core/file-name'
+import { DialogOverlay } from './DialogOverlay'
 
 type Props = {
   title: string
@@ -17,13 +18,9 @@ export function SaveFileDialog({ title, initialName, extension, onSave, onCancel
   useEffect(() => inputRef.current?.select(), [])
 
   return (
-    <div className="text-dialog-overlay" onClick={onCancel}>
+    <DialogOverlay onClose={onCancel}>
       <form
         className="text-dialog save-dialog"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onCancel()
-        }}
         onSubmit={(e) => {
           e.preventDefault()
           if (cleaned) onSave(cleaned)
@@ -50,6 +47,6 @@ export function SaveFileDialog({ title, initialName, extension, onSave, onCancel
           </button>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

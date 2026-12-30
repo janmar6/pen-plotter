@@ -1,3 +1,4 @@
+import { DEFAULT_LINE_ART_SETTINGS } from '../line-art'
 import { describe, expect, it } from 'vitest'
 import { transformObject } from '../geometry'
 import type { LineArt } from '../scene-model'
@@ -27,6 +28,7 @@ function makeLineArt(widthMm: number, heightMm: number): LineArt {
       brightness: 0,
       invert: false,
       settings: {
+        ...DEFAULT_LINE_ART_SETTINGS,
         sigma: 1.4,
         k: 2.1,
         threshold: 0.03,

@@ -16,6 +16,7 @@ import {
 } from '@/core/handwriting-sheet'
 import { downloadJson } from '@/core/persistence'
 import { printHtml } from '@/core/print-html'
+import { DialogOverlay } from './DialogOverlay'
 
 /** Drawn at the same scale for every letter, with room for tails and accents. */
 function GlyphView({ glyph }: Readonly<{ glyph: Glyph }>) {
@@ -130,8 +131,8 @@ export function HandwritingDialog({ onClose, onWrite }: Props) {
   }
 
   return (
-    <div className="text-dialog-overlay" onClick={onClose}>
-      <div className="text-dialog handwriting-dialog" onClick={(e) => e.stopPropagation()}>
+    <DialogOverlay onClose={onClose}>
+      <div className="text-dialog handwriting-dialog">
         <h3>Handwriting</h3>
         {pages.length === 0 && saved ? (
           <>
@@ -262,6 +263,6 @@ export function HandwritingDialog({ onClose, onWrite }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </DialogOverlay>
   )
 }

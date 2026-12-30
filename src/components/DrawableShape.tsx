@@ -287,8 +287,11 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
             }
           })}
           <Rect
-            x={object.x}
-            y={object.y}
+            x={object.x + (object.cols * object.cellWidthMm) / 2}
+            y={object.y + (object.rows * object.cellHeightMm) / 2}
+            offsetX={(object.cols * object.cellWidthMm) / 2}
+            offsetY={(object.rows * object.cellHeightMm) / 2}
+            rotation={object.turnedDeg ?? 0}
             width={object.cols * object.cellWidthMm}
             height={object.rows * object.cellHeightMm}
             fill="rgba(0,0,0,0.001)"

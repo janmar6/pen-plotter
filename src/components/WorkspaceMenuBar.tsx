@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CANVAS_SIZES } from '@/core/canvas-sizes'
 import { loadProjectFromFile } from '@/core/file-drop'
+import { shortcutLabel } from '@/core/shortcut-label'
 import { useColorScheme } from '@/hooks/useColorScheme'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import type { ColorSchemePreference } from '@/color-scheme'
 import {
-  clearScene,
   redo,
   rotatePage,
   setCanvasSize,
@@ -102,17 +102,18 @@ function MenuSliderRow({
 }
 
 type WorkspaceMenuBarProps = Readonly<{
-  onOpenPreview: () => void
+  onNewCanvas: () => void
   onSaveProject: () => void
   onExportGcode: () => void
 }>
 
 export function WorkspaceMenuBar({
-  onOpenPreview,
+  onNewCanvas,
   onSaveProject,
   onExportGcode,
 }: WorkspaceMenuBarProps) {
   const [openMenu, setOpenMenu] = useState<WorkspaceMenu | null>(null)
+  const openMenuRef = useRef(openMenu)
   const menuRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const { preference: themePreference, setPreference: setThemePreference } = useColorScheme()
@@ -120,13 +121,32 @@ export function WorkspaceMenuBar({
     useEditorStore()
 
   useEffect(() => {
+    openMenuRef.current = openMenu
+  }, [openMenu])
+
+  useEffect(() => {
     const onDown = (event: MouseEvent) => {
       if (!menuRef.current) return
       if (event.target instanceof Node && !menuRef.current.contains(event.target)) setOpenMenu(null)
     }
+    // Listens all the time, ahead of the canvas, whose Escape would also clear the selection.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !openMenuRef.current) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      setOpenMenu(null)
+    }
     globalThis.addEventListener('mousedown', onDown)
-    return () => globalThis.removeEventListener('mousedown', onDown)
+    globalThis.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      globalThis.removeEventListener('mousedown', onDown)
+      globalThis.removeEventListener('keydown', onKeyDown, true)
+    }
   }, [])
+
+  const closeAfterChoice = (event: React.MouseEvent) => {
+    if ((event.target as HTMLElement).closest('button.menu-item')) setOpenMenu(null)
+  }
 
   const handleLoad = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -149,27 +169,21 @@ export function WorkspaceMenuBar({
             File
           </button>
           {openMenu === 'file' && (
-            <div className="menu-dropdown" role="menu">
-              <MenuItem label="New Canvas" onClick={clearScene} />
+            <div className="menu-dropdown" role="menu" onClick={closeAfterChoice}>
+              <MenuItem label="New Canvas" onClick={onNewCanvas} />
               <MenuItem
                 label="Save"
-                onClick={() => {
-                  setOpenMenu(null)
-                  onSaveProject()
-                }}
+                onClick={onSaveProject}
               />
               <MenuItem label="Load" onClick={() => fileInputRef.current?.click()} />
               <hr className="menu-separator" />
-              <MenuItem label="Undo" suffix="Ctrl+Z" disabled={!canUndo} onClick={undo} />
-              <MenuItem label="Redo" suffix="Ctrl+Shift+Z" disabled={!canRedo} onClick={redo} />
+              <MenuItem label="Undo" suffix={shortcutLabel('Z')} disabled={!canUndo} onClick={undo} />
+              <MenuItem label="Redo" suffix={shortcutLabel('Z', { shift: true })} disabled={!canRedo} onClick={redo} />
               <hr className="menu-separator" />
               <MenuItem
                 label="Export G-code"
                 disabled={scene.objects.length === 0}
-                onClick={() => {
-                  setOpenMenu(null)
-                  onExportGcode()
-                }}
+                onClick={onExportGcode}
               />
             </div>
           )}
@@ -184,7 +198,7 @@ export function WorkspaceMenuBar({
             Canvas
           </button>
           {openMenu === 'canvas' && (
-            <div className="menu-dropdown" role="menu">
+            <div className="menu-dropdown" role="menu" onClick={closeAfterChoice}>
               <MenuSubmenu label="Paper size">
                 {PAPER_SIZES.map((id) => (
                   <MenuItem
@@ -227,12 +241,6 @@ export function WorkspaceMenuBar({
               </MenuSubmenu>
             </div>
           )}
-        </div>
-
-        <div className="menu-bar-entry">
-          <button type="button" className="menu-bar-btn" onClick={onOpenPreview}>
-            Plot preview
-          </button>
         </div>
       </div>
 

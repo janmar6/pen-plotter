@@ -1,15 +1,19 @@
 import { arc, box, line } from './draw-shapes'
 import { lettering } from './lettering'
-import { clipToPage, createRandom } from './pattern-tools'
+import { clipToPage, createRandom, joinEnds } from './pattern-tools'
 import type { Point } from './scene-model'
 
-type Stitching = { name: string; draw: (w: number, h: number, u: number, random: () => number) => Point[][] }
+export const SASHIKO_IDS = ['asanoha', 'seigaiha', 'shippo', 'kikko', 'higaki', 'yabane', 'masu', 'nowaki'] as const
+export type SashikoId = (typeof SASHIKO_IDS)[number]
+
+type Stitching = { id: SashikoId; name: string; draw: (w: number, h: number, u: number, random: () => number) => Point[][] }
 
 const steps = (length: number, unit: number) => Array.from({ length: Math.ceil(length / unit) + 2 }, (_, i) => i - 1)
 
 /** The old stitch patterns, each as the lines the thread follows. u is the size of one repeat. */
 const STITCHES: Stitching[] = [
   {
+    id: 'asanoha',
     name: 'Asanoha (hemp leaf)',
     draw: (w, h, u) => {
       const [paths, r, rise] = [[] as Point[][], u * 1.1, (u * 1.1 * Math.sqrt(3)) / 2]
@@ -28,6 +32,7 @@ const STITCHES: Stitching[] = [
     },
   },
   {
+    id: 'seigaiha',
     name: 'Seigaiha (blue sea waves)',
     draw: (w, h, u) => {
       const [paths, r] = [[] as Point[][], u * 0.75]
@@ -46,6 +51,7 @@ const STITCHES: Stitching[] = [
     },
   },
   {
+    id: 'shippo',
     name: 'Shippo (seven treasures)',
     draw: (w, h, u) => {
       const [paths, r] = [[] as Point[][], u * 0.7]
@@ -56,6 +62,7 @@ const STITCHES: Stitching[] = [
     },
   },
   {
+    id: 'kikko',
     name: 'Kikko (tortoiseshell)',
     draw: (w, h, u) => {
       const [paths, r] = [[] as Point[][], u * 0.62]
@@ -74,6 +81,7 @@ const STITCHES: Stitching[] = [
     },
   },
   {
+    id: 'higaki',
     name: 'Higaki (cypress fence)',
     draw: (w, h, u) => {
       const [paths, s] = [[] as Point[][], u * 0.36]
@@ -91,6 +99,7 @@ const STITCHES: Stitching[] = [
     },
   },
   {
+    id: 'yabane',
     name: 'Yabane (arrow feathers)',
     draw: (w, h, u) => {
       const [paths, s] = [[] as Point[][], u * 0.6]
@@ -106,6 +115,7 @@ const STITCHES: Stitching[] = [
     },
   },
   {
+    id: 'masu',
     name: 'Masu (nested boxes)',
     draw: (w, h, u) => {
       const paths: Point[][] = []
@@ -122,6 +132,7 @@ const STITCHES: Stitching[] = [
     },
   },
   {
+    id: 'nowaki',
     name: 'Nowaki (grasses in the wind)',
     draw: (w, h, u) => {
       const [paths, r] = [[] as Point[][], u * 0.8]
@@ -137,7 +148,7 @@ const STITCHES: Stitching[] = [
 ]
 
 /** Running stitches along a line, with whole stitches at both ends. */
-function sew(path: Point[], stitch: number): Point[][] {
+export function sew(path: Point[], stitch: number): Point[][] {
   const at = [0]
   for (let i = 1; i < path.length; i++) at.push(at[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y))
   const length = at[at.length - 1]
@@ -169,6 +180,17 @@ function oneWay(w: number, h: number, stitch: number, random: () => number, isMi
   for (let j = 0; j <= rows; j++) for (let i = across[j]; i < columns; i += 2) paths.push(line(ox + (i + 0.08) * s, oy + j * s, ox + (i + 0.92) * s, oy + j * s))
   for (let i = 0; i <= columns; i++) for (let j = down[i]; j < rows; j += 2) paths.push(line(ox + i * s, oy + (j + 0.08) * s, ox + i * s, oy + (j + 0.92) * s))
   return paths
+}
+
+/** One pattern over a whole area, from its top left corner. */
+export function sashikoPattern(id: SashikoId, width: number, height: number, unit: number): Point[][] {
+  const lines = STITCHES.find((s) => s.id === id)!.draw(width, height, unit, () => 0.5)
+  return joinEnds(lines.filter((path) => path.length > 1))
+}
+
+/** The one-stitch pattern over a whole area; every seed gives other steps and crosses. */
+export function hitomezashi(width: number, height: number, stitch: number, seed: number): Point[][] {
+  return oneWay(width, height, stitch, createRandom(seed), false)
 }
 
 /** A patched cloth, every patch sewn with another traditional pattern. */

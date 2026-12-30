@@ -1,3 +1,4 @@
+import { MOD_KEY } from '@/core/shortcut-label'
 import {
   useCallback,
   useEffect,
@@ -16,8 +17,24 @@ const BUTTON_ZOOM_STEP = 1.5
 /** Keeps the plot canvas within a sensible amount of memory when zoomed in. */
 const MAX_CANVAS_PX = 4096
 
+type View = 'plot' | 'both' | 'source'
+const VIEWS: { id: View; label: string; title: string }[] = [
+  { id: 'plot', label: 'Drawing', title: 'Show what gets plotted' },
+  { id: 'both', label: 'Both', title: 'Show the drawing over the faded photo' },
+  { id: 'source', label: 'Photo', title: 'Show the photo' },
+]
+
+/** Part of an image, 0–1 across and down. */
+export type ImagePart = { x: number; y: number; width: number; height: number }
+
 type Props = {
-  imageData: ImageData
+  /** Width against height of the photo. */
+  aspect: number
+  /**
+   * Sizes the canvas and draws the photo; must change identity when the photo does. A function,
+   * because React's development build walks through every pixel of an image passed as a prop.
+   */
+  renderPhoto: (canvas: HTMLCanvasElement) => void
   /** Draws the plot at the given canvas width; must change identity when the plot does. */
   renderPlot: ((ctx: CanvasRenderingContext2D, widthPx: number) => void) | null
   busy: boolean
@@ -29,6 +46,10 @@ type Props = {
   onPaintStart: (e: ReactPointerEvent) => void
   /** Called while Alt + scrolling with a brush active. */
   onBrushScale: (factor: number) => void
+  /** Keeps only the part in view; in fractions of the image. */
+  onCrop: (part: ImagePart) => void
+  /** Set while cropped. */
+  onUncrop?: () => void
   /** Shown beside the zoom controls, e.g. the plot time. */
   status?: ReactNode
   children?: ReactNode
@@ -36,7 +57,8 @@ type Props = {
 
 /** Source/plot preview. Ctrl/⌘ + scroll or pinch zooms; drag, right-drag or scroll pans. */
 export function ImportPreview({
-  imageData,
+  aspect,
+  renderPhoto,
   renderPlot,
   busy,
   surfaceRef,
@@ -45,6 +67,8 @@ export function ImportPreview({
   brushRadius,
   onPaintStart,
   onBrushScale,
+  onCrop,
+  onUncrop,
   status,
   children,
 }: Props) {
@@ -56,11 +80,10 @@ export function ImportPreview({
   const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   const [zoom, setZoom] = useState(MIN_ZOOM)
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
-  const [showSource, setShowSource] = useState(false)
+  const [view, setView] = useState<View>('plot')
   const [showMask, setShowMask] = useState(true)
   const [fullscreen, setFullscreen] = useState(false)
 
-  const aspect = imageData.width / imageData.height
   const fitWidth = Math.min(viewport.width, viewport.height * aspect)
   const width = Math.max(1, Math.floor(fitWidth * zoom))
   const height = Math.max(1, Math.floor(width / aspect))
@@ -79,12 +102,8 @@ export function ImportPreview({
   }, [])
 
   useEffect(() => {
-    const canvas = sourceRef.current
-    if (!canvas) return
-    canvas.width = imageData.width
-    canvas.height = imageData.height
-    canvas.getContext('2d')?.putImageData(imageData, 0, 0)
-  }, [imageData])
+    if (sourceRef.current) renderPhoto(sourceRef.current)
+  }, [renderPhoto])
 
   useEffect(() => {
     const ctx = plotRef.current?.getContext('2d')
@@ -93,6 +112,21 @@ export function ImportPreview({
     const limit = Math.floor(MAX_CANVAS_PX * Math.min(1, aspect))
     renderPlot(ctx, Math.min(wanted, limit))
   }, [aspect, renderPlot, width])
+
+  const cropToView = () => {
+    const view = viewportRef.current?.getBoundingClientRect()
+    const surface = surfaceRef.current?.getBoundingClientRect()
+    if (!view || !surface) return
+    const left = Math.max(view.left, surface.left)
+    const top = Math.max(view.top, surface.top)
+    onCrop({
+      x: (left - surface.left) / surface.width,
+      y: (top - surface.top) / surface.height,
+      width: (Math.min(view.right, surface.right) - left) / surface.width,
+      height: (Math.min(view.bottom, surface.bottom) - top) / surface.height,
+    })
+    setZoom(MIN_ZOOM)
+  }
 
   /** Zooms while keeping the point under (clientX, clientY) in place. */
   const zoomAt = useCallback(
@@ -183,13 +217,20 @@ export function ImportPreview({
   return (
     <div className={`import-preview${fullscreen ? ' fullscreen' : ''}`}>
       <div className="import-preview-controls">
-        <button
-          type="button"
-          className={`png-compare-toggle${showSource ? ' active' : ''}`}
-          onClick={() => setShowSource((v) => !v)}
-        >
-          {showSource ? 'Show plot' : 'Show source'}
-        </button>
+        <div className="view-picker" role="group" aria-label="View">
+          {VIEWS.map(({ id, label, title }) => (
+            <button
+              key={id}
+              type="button"
+              title={title}
+              aria-pressed={view === id}
+              className={`png-compare-toggle${view === id ? ' active' : ''}`}
+              onClick={() => setView(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         {painting && (
           <button
             type="button"
@@ -228,6 +269,22 @@ export function ImportPreview({
         >
           Fit
         </button>
+        {(zoom > MIN_ZOOM || !onUncrop) && (
+          <button
+            type="button"
+            className="png-compare-toggle"
+            title="Zoom and drag to the part you want, then keep only that"
+            disabled={zoom === MIN_ZOOM}
+            onClick={cropToView}
+          >
+            Crop to view
+          </button>
+        )}
+        {onUncrop && (
+          <button type="button" className="png-compare-toggle" onClick={onUncrop}>
+            Undo crop
+          </button>
+        )}
         <button
           type="button"
           className={`png-compare-toggle${fullscreen ? ' active' : ''}`}
@@ -242,7 +299,7 @@ export function ImportPreview({
       <div className="import-preview-frame">
         <div
           ref={viewportRef}
-          className={`import-preview-viewport${painting ? ' painting' : zoom > MIN_ZOOM ? ' pannable' : ''}`}
+          className={`import-preview-viewport${painting ? (brushRadius > 0 ? ' painting' : ' picking') : zoom > MIN_ZOOM ? ' pannable' : ''}`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endPan}
@@ -250,10 +307,10 @@ export function ImportPreview({
           onContextMenu={(e) => e.preventDefault()}
         >
           <div ref={surfaceRef} className="import-preview-surface" style={{ width, height }}>
-            <canvas ref={sourceRef} hidden={!showSource} />
-            <canvas ref={plotRef} hidden={showSource} />
+            <canvas ref={sourceRef} className={view === 'both' ? 'faded' : ''} hidden={view === 'plot'} />
+            <canvas ref={plotRef} className={view === 'both' ? 'on-photo' : ''} hidden={view === 'source'} />
             <canvas ref={overlayRef} hidden={!painting || !showMask} aria-hidden="true" />
-            {painting && (
+            {painting && brushRadius > 0 && (
               <div
                 ref={ringRef}
                 className="png-brush-cursor-ring"
@@ -264,11 +321,11 @@ export function ImportPreview({
           </div>
         </div>
         <span className="png-compare-label png-compare-label-after">
-          {showSource ? 'Source' : busy ? 'Updating…' : `Plot · ${PEN_VISUAL_WIDTH} mm pen`}
+          {view === 'source' ? 'Photo' : busy ? 'Updating…' : `Plot · ${PEN_VISUAL_WIDTH} mm pen`}
         </span>
       </div>
       <p className="png-import-grid-hint">
-        Ctrl/⌘ + scroll to zoom · {painting ? 'right-drag' : 'drag'} or scroll to pan
+        {MOD_KEY} + scroll to zoom · {painting ? 'right-drag' : 'drag'} or scroll to pan
         {painting ? ' · Alt/⌥ + scroll for brush size' : ''}
       </p>
     </div>

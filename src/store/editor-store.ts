@@ -5,6 +5,7 @@ import {
   relayoutText,
   textFrame,
   applyRotationDelta,
+  type Bounds,
   DEFAULT_GRID_SIZE_MM,
   MIN_FITTED_WIDTH_MM,
   PAGE_MARGIN_MM,
@@ -16,7 +17,7 @@ import {
   translateObject,
 } from '@/core/geometry'
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
-import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_DOT_SIZE_MM, DEFAULT_PATTERN_SIZE_MM } from '@/core/fill-patterns'
+import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_DOT_SIZE_MM, DEFAULT_PATTERN_SIZE_MM, isRandomFill, isSashiko } from '@/core/fill-patterns'
 import { normalizeSceneLayerOrder } from '@/core/plot-preview'
 import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool, TextObject } from '@/core/scene-model'
 import {
@@ -67,6 +68,7 @@ export type EditorState = {
   patternOffsetX: number
   patternOffsetY: number
   hideOutline: boolean
+  isStitched: boolean
   gridSnapEnabled: boolean
   gridSizeMm: number
   labyrinthSeed: number
@@ -99,6 +101,7 @@ let state: EditorState = {
   patternOffsetX: 0,
   patternOffsetY: 0,
   hideOutline: false,
+  isStitched: false,
   gridSnapEnabled: false,
   gridSizeMm: DEFAULT_GRID_SIZE_MM,
   labyrinthSeed: (Math.random() * 0xffffffff) >>> 0,
@@ -128,7 +131,10 @@ function buildFill(): FillStyle | undefined {
   if (state.hideOutline) {
     fill.hideOutline = true
   }
-  if (state.fillPattern === 'labyrinth') {
+  if (state.isStitched && isSashiko(state.fillPattern)) {
+    fill.isStitched = true
+  }
+  if (isRandomFill(state.fillPattern)) {
     fill.labyrinthSeed = state.labyrinthSeed
   }
   return fill
@@ -370,7 +376,7 @@ export function setFillPattern(pattern: FillPatternId) {
   state = {
     ...state,
     fillPattern: pattern,
-    ...(pattern === 'labyrinth' ? { labyrinthSeed: (Math.random() * 0xffffffff) >>> 0 } : {}),
+    ...(isRandomFill(pattern) ? { labyrinthSeed: (Math.random() * 0xffffffff) >>> 0 } : {}),
   }
   applyFillToSelection()
 }
@@ -379,7 +385,7 @@ export function regenerateLabyrinthFill() {
   const seed = (Math.random() * 0xffffffff) >>> 0
   state = { ...state, labyrinthSeed: seed }
   const selected = new Set(state.selectedIds)
-  let targets = state.scene.objects.filter((o) => isFillable(o) && o.fill?.pattern === 'labyrinth')
+  let targets = state.scene.objects.filter((o) => isFillable(o) && isRandomFill(o.fill?.pattern))
   if (selected.size > 0) {
     targets = targets.filter((o) => selected.has(o.id))
   }
@@ -393,7 +399,7 @@ export function regenerateLabyrinthFill() {
       ...state,
       scene: {
         objects: state.scene.objects.map((obj) => {
-          if (!ids.includes(obj.id) || !isFillable(obj) || obj.fill?.pattern !== 'labyrinth') return obj
+          if (!ids.includes(obj.id) || !isFillable(obj) || !obj.fill || !isRandomFill(obj.fill.pattern)) return obj
           return { ...obj, fill: { ...obj.fill, labyrinthSeed: seed } }
         }),
       },
@@ -551,6 +557,29 @@ export function setHideOutline(hideOutline: boolean) {
         objects: state.scene.objects.map((obj) => {
           if (!ids.includes(obj.id) || !isFillable(obj) || !obj.fill) return obj
           return { ...obj, fill: { ...obj.fill, hideOutline } }
+        }),
+      },
+    }
+  })
+}
+
+export function setStitched(isStitched: boolean) {
+  state = { ...state, isStitched }
+  const selected = new Set(state.selectedIds)
+  const ids = state.scene.objects
+    .filter((o) => selected.has(o.id) && isFillable(o) && o.fill)
+    .map((o) => o.id)
+  if (ids.length === 0) {
+    notify()
+    return
+  }
+  commit(() => {
+    state = {
+      ...state,
+      scene: {
+        objects: state.scene.objects.map((obj) => {
+          if (!ids.includes(obj.id) || !isFillable(obj) || !obj.fill) return obj
+          return { ...obj, fill: { ...obj.fill, isStitched } }
         }),
       },
     }
@@ -827,6 +856,39 @@ export function applyTransformSelection(
   notify()
 }
 
+export function selectAll() {
+  state = {
+    ...state,
+    tool: 'select',
+    draft: null,
+    dimensionEdit: null,
+    selectedIds: state.scene.objects.map((o) => o.id),
+  }
+  notify()
+}
+
+const COPY_OFFSET_MM = 5
+
+/** Adds copies beside the originals and selects them. `step` moves repeated pastes further along. */
+export function addCopies(objects: Drawable[], step = 1) {
+  if (objects.length === 0) return
+  const paper = getPaperDimensions(state.canvasSize, state.pageRotation)
+  const bounds = objects.map(getObjectBounds).filter((b): b is Bounds => !!b)
+  const offset = COPY_OFFSET_MM * step
+  // The other way when the copy would stick out of the page.
+  const shift = (low: number, high: number, size: number) =>
+    high + offset > size && low - offset >= 0 ? -offset : offset
+  const dx = shift(Math.min(...bounds.map((b) => b.minX)), Math.max(...bounds.map((b) => b.maxX)), paper.widthMm)
+  const dy = shift(Math.min(...bounds.map((b) => b.minY)), Math.max(...bounds.map((b) => b.maxY)), paper.heightMm)
+  state = { ...state, tool: 'select', draft: null }
+  addObjects(objects.map((o) => translateObject(structuredClone(o), dx, dy)))
+}
+
+export function getSelectedObjects(): Drawable[] {
+  const selected = new Set(state.selectedIds)
+  return state.scene.objects.filter((o) => selected.has(o.id))
+}
+
 export function removeSelected() {
   if (state.selectedIds.length === 0) return
   commit(() => {
@@ -894,6 +956,20 @@ export function loadProject(
       dimensionEdit: null,
     }
   })
+}
+
+/** Puts back the drawing from the last visit, as the starting point for undo. */
+export function restoreProject(
+  scene: Scene,
+  canvasSize: CanvasSizeId,
+  pageRotation: PageRotation,
+  fileName: string | null,
+) {
+  state = { ...state, scene, canvasSize, pageRotation, fileName, selectedIds: [] }
+  history = [snapshot()]
+  historyIndex = 0
+  updateHistoryFlags()
+  notify()
 }
 
 export function setDraft(shape: DraftShape | null) {

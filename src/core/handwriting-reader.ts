@@ -4,7 +4,7 @@ import {
   type SheetPage,
   type SheetRect,
 } from './handwriting-sheet'
-import { thinEdges } from './line-art'
+import { thinEdges } from './line-art-pixels'
 import type { Point } from './scene-model'
 import { skeletonToStrokes } from './skeleton-strokes'
 

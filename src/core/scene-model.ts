@@ -111,6 +111,29 @@ export type LineArtSettings = {
   hysteresisLow: number
   /** Drop short isolated paths below this × median length; 0 = off. */
   coherenceFilter: number
+  /** 'flow' follows lines and ignores texture; 'classic' is how older drawings were traced. */
+  method: 'flow' | 'classic'
+  /** 0–1: how much skin, fabric and noise is ignored. */
+  calm: number
+  /** 0–1: how far dull areas are lifted and busy ones held back. */
+  even: number
+  /** 0–2: how readily lines appear in the dark and the light parts; 1 = neutral. */
+  shadows: number
+  highlights: number
+  /** Specks shorter than this (mm) go, unless they are strong. */
+  cleanUp: number
+  /** 0–1: how much skin texture is ignored, where skin was recognised. */
+  skin: number
+  /** 0–1: how much finer and more eagerly recognised faces are traced. */
+  faceDetail: number
+  /** Eyes, nose and mouth traced from the photo or drawn; 'auto' draws them on small faces. */
+  faceFeatures: 'auto' | 'photo' | 'drawn'
+  /** One line around everything that isn't cut away. */
+  outline: boolean
+  /** Lines where hair, skin and clothes meet. */
+  partLines: boolean
+  /** 0–1: diagonal strokes in the dark parts; 0 = none. */
+  shading: number
 }
 
 /** Brush mask stored with line art — R = suppress, G = boost (0–255 each). */
@@ -156,6 +179,8 @@ export type LineArt = DrawableBase & {
   y: number
   widthMm: number
   heightMm: number
+  /** Size of the frame before it was turned; the frame above goes around the turned one. */
+  uprightMm?: { width: number; height: number }
   /** Paths in mm relative to (x, y). */
   paths: Point[][]
   source?: LineArtSource

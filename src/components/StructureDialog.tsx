@@ -16,6 +16,7 @@ import {
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { usePlotEstimate } from '@/hooks/usePlotEstimate'
 import { useStructure } from '@/hooks/useStructure'
+import { DialogOverlay } from './DialogOverlay'
 
 type Props = {
   /** An existing drawing to change; it keeps its place and size. */
@@ -130,10 +131,9 @@ export function StructureDialog({ editObject, onGenerate, onCancel }: Props) {
     output && 'variants' in output && result?.input.settings.kind === settings.kind ? output.variants : []
 
   return (
-    <div className="text-dialog-overlay" onClick={onCancel}>
+    <DialogOverlay onClose={onCancel}>
       <form
         className="text-dialog pattern-dialog"
-        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
           if (art && !busy) onGenerate(art, editObject?.id)
@@ -332,6 +332,6 @@ export function StructureDialog({ editObject, onGenerate, onCancel }: Props) {
           </button>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

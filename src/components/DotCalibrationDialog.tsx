@@ -4,6 +4,7 @@ import {
   calibrationSizes,
   type DotCalibrationOptions,
 } from '@/core/dot-calibration'
+import { DialogOverlay } from './DialogOverlay'
 
 type Props = {
   onGenerate: (options: DotCalibrationOptions) => void
@@ -22,10 +23,9 @@ export function DotCalibrationDialog({ onGenerate, onCancel }: Props) {
   const canGenerate = sizes.length > 0 && dotsPerRow > 0
 
   return (
-    <div className="text-dialog-overlay" onClick={onCancel}>
+    <DialogOverlay onClose={onCancel}>
       <form
         className="text-dialog"
-        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
           if (canGenerate) onGenerate(options)
@@ -99,6 +99,6 @@ export function DotCalibrationDialog({ onGenerate, onCancel }: Props) {
           </button>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

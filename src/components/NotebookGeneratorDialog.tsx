@@ -10,6 +10,7 @@ import {
 } from '@/core/notebook-generator'
 import type { CanvasSizeId, PageRotation } from '@/core/canvas-sizes'
 import type { Scene } from '@/core/scene-model'
+import { DialogOverlay } from './DialogOverlay'
 
 type Props = {
   scene: Scene
@@ -52,10 +53,9 @@ export function NotebookGeneratorDialog({ scene, canvasSize, pageRotation, onGen
   }
 
   return (
-    <div className="text-dialog-overlay" onClick={onCancel}>
+    <DialogOverlay onClose={onCancel}>
       <form
         className="text-dialog"
-        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
           void handleGenerate()
@@ -139,10 +139,10 @@ export function NotebookGeneratorDialog({ scene, canvasSize, pageRotation, onGen
             Close
           </button>
           <button type="submit" className="primary">
-            {hasContent ? 'Regenerate' : 'Generate'}
+            Generate
           </button>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

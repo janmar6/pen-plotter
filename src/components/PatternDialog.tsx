@@ -15,6 +15,7 @@ import { formatPlotDuration } from '@/core/plot-timing'
 import type { LineArt } from '@/core/scene-model'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { usePlotEstimate } from '@/hooks/usePlotEstimate'
+import { DialogOverlay } from './DialogOverlay'
 
 type Props = {
   /** An existing pattern to change; it keeps its place and size. */
@@ -114,10 +115,9 @@ export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
   const setText = (key: string, text: string) => setSettings({ ...settings, texts: { ...settings.texts, [key]: text } })
 
   return (
-    <div className="text-dialog-overlay" onClick={onCancel}>
+    <DialogOverlay onClose={onCancel}>
       <form
         className="text-dialog pattern-dialog"
-        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
           const upToDate = shownSettings === settings && shownArea === area
@@ -251,6 +251,6 @@ export function PatternDialog({ editObject, onGenerate, onCancel }: Props) {
           </button>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

@@ -6,6 +6,7 @@ import {
 } from 'react'
 import { interpolatePositionAtTime } from '@/core/plot-timing'
 import { nozzleSegmentToBedPen } from '@/core/plot-preview'
+import { isDialogOpen } from '@/hooks/dialog-open'
 import { useColorScheme } from '@/hooks/useColorScheme'
 import { usePlotPlayback } from '@/hooks/usePlotPlayback'
 import type { PlotPreviewPlan } from '@/core/plot-preview'
@@ -295,7 +296,7 @@ export function PlotPreviewPanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !isDialogOpen()) onClose()
     }
     globalThis.addEventListener('keydown', onKeyDown)
     return () => globalThis.removeEventListener('keydown', onKeyDown)
@@ -305,9 +306,6 @@ export function PlotPreviewPanel({ onClose }: { onClose: () => void }) {
     <section className="plot-preview-panel">
       <header className="plot-preview-header">
         <h2 className="plot-preview-title">Plot preview</h2>
-        <button type="button" className="png-compare-toggle" onClick={onClose}>
-          Back to editor
-        </button>
       </header>
 
       <div ref={containerRef} className="plot-preview-viewport">

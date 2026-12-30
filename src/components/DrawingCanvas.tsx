@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Group, Layer, Line, Rect, Stage, Transformer } from 'react-konva'
 import type Konva from 'konva'
+import { MOD_KEY } from '@/core/shortcut-label'
+import { isDialogOpen } from '@/hooks/dialog-open'
 import { getPaperDimensions } from '@/core/canvas-sizes'
 import {
   type Bounds,
@@ -133,7 +135,14 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
     setMarquee(null)
   }, [])
 
-  useKeyboardShortcuts({ onEscape: handleEscapeCanvas })
+  const fitPage = useCallback(() => {
+    const fit = computeFitView(viewportSize.w, viewportSize.h, paperW, paperH)
+    if (!fit) return
+    setZoom(fit.zoom)
+    setPan(fit.pan)
+  }, [viewportSize.w, viewportSize.h, paperW, paperH])
+
+  useKeyboardShortcuts({ onEscape: handleEscapeCanvas, onFitPage: fitPage })
 
   useLayoutEffect(() => {
     if (!transformingId || !transformNodeStart.current) return
@@ -180,7 +189,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Control' || e.key === 'Meta') setCtrlHeld(true)
-      if (e.key === ' ' && !(e.target as HTMLElement).closest('input,textarea')) {
+      if (e.key === ' ' && !isDialogOpen() && !(e.target as HTMLElement).closest('input,textarea')) {
         e.preventDefault()
         setSpaceHeld(true)
       }
@@ -920,13 +929,18 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         </>
       )}
 
-      <span className="canvas-label">
-        {paper.label} ({paper.widthMm} × {paper.heightMm} mm) · {Math.round(zoom * 100)}% · Page{' '}
-        {pageRotation}°
-        {spaceHeld ? ' · Pan' : ''}
-        {gridSnapEnabled ? ' · Grid snap' : ''}
-        {ctrlHeld ? ' · Ctrl: angle snap' : ''}
-      </span>
+      <div className="canvas-status">
+        <span className="canvas-label">
+          {paper.label} ({paper.widthMm} × {paper.heightMm} mm) · {Math.round(zoom * 100)}% · Page{' '}
+          {pageRotation}°
+          {spaceHeld ? ' · Pan' : ''}
+          {gridSnapEnabled ? ' · Grid snap' : ''}
+          {ctrlHeld ? ` · ${MOD_KEY}: angle snap` : ''}
+        </span>
+        <button type="button" className="canvas-fit-btn" title="Show the whole page (F)" onClick={fitPage}>
+          Fit page
+        </button>
+      </div>
     </div>
   )
 }

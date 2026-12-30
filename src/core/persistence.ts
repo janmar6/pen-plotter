@@ -4,26 +4,40 @@ import { DEFAULT_FAT_TEXT, DEFAULT_FONT_FAMILY, DEFAULT_LINE_SPACING } from './s
 import type { HersheyFontId } from '@/fonts/hershey'
 import type { Drawable, PixelGrid, ProjectFile, Scene } from './scene-model'
 
-export function serializeProject(
+export type Project = { scene: Scene; canvasSize: CanvasSizeId; pageRotation: PageRotation }
+
+export function toProjectFile(
   scene: Scene,
   canvasSize: CanvasSizeId,
   pageRotation: PageRotation,
-): string {
-  const file: ProjectFile = {
+): ProjectFile {
+  return {
     version: 1,
     canvasSize,
     pageRotation,
     objects: scene.objects,
     ...(scene.layerOrder?.length ? { layerOrder: scene.layerOrder } : {}),
   }
-  return JSON.stringify(file, null, 2)
 }
 
-export function deserializeProject(
-  json: string,
-): { scene: Scene; canvasSize: CanvasSizeId; pageRotation: PageRotation } | null {
+export function serializeProject(
+  scene: Scene,
+  canvasSize: CanvasSizeId,
+  pageRotation: PageRotation,
+): string {
+  return JSON.stringify(toProjectFile(scene, canvasSize, pageRotation), null, 2)
+}
+
+export function deserializeProject(json: string): Project | null {
   try {
-    const data = JSON.parse(json) as Partial<ProjectFile>
+    return parseProject(JSON.parse(json))
+  } catch {
+    return null
+  }
+}
+
+export function parseProject(data: Partial<ProjectFile> | null): Project | null {
+  try {
     if (!data || data.version !== 1 || !Array.isArray(data.objects)) return null
 
     const canvasSize =
@@ -36,7 +50,7 @@ export function deserializeProject(
       pageRotation = pageRotationFromLegacy(data.orientation)
     }
 
-    const objects = data.objects.map(normalizeLoadedObject).filter(isValidDrawable)
+    const objects = parseObjects(data.objects)
     const layerOrder = Array.isArray(data.layerOrder)
       ? data.layerOrder.filter((id): id is string => typeof id === 'string')
       : undefined
@@ -52,6 +66,14 @@ export function deserializeProject(
   } catch {
     return null
   }
+}
+
+/** Skips anything that isn't a drawable object. */
+export function parseObjects(objects: unknown[]): Drawable[] {
+  return objects
+    .filter((o) => !!o && typeof o === 'object')
+    .map((o) => normalizeLoadedObject(o as Drawable))
+    .filter(isValidDrawable)
 }
 
 function normalizeLoadedObject(value: Drawable): Drawable {

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { shortcutLabel } from '@/core/shortcut-label'
 import type { Point } from '@/core/scene-model'
+import { DialogOverlay } from './DialogOverlay'
 
 export type TextDialogState =
   | { mode: 'place'; position: Point }
@@ -72,13 +74,13 @@ export function TextDialog({
   }
 
   return (
-    <div className="text-dialog-overlay" onClick={onCancel}>
-      <form className="text-dialog" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
+    <DialogOverlay onClose={onCancel}>
+      <form className="text-dialog" onSubmit={handleSubmit}>
         <h3>{state.mode === 'edit' ? 'Edit text' : 'Place text'}</h3>
         <p className="text-dialog-pos">
           {state.mode === 'edit'
-            ? `${displayFontSize} mm · Enter for new lines · Ctrl+Enter to update`
-            : `Position: ${state.position.x.toFixed(1)}, ${state.position.y.toFixed(1)} mm · Size ${displayFontSize} mm · Ctrl+Enter to place`}
+            ? `${displayFontSize} mm · Enter for new lines · ${shortcutLabel('Enter')} to update`
+            : `Position: ${state.position.x.toFixed(1)}, ${state.position.y.toFixed(1)} mm · Size ${displayFontSize} mm · ${shortcutLabel('Enter')} to place`}
         </p>
         <textarea
           ref={inputRef}
@@ -86,10 +88,7 @@ export function TextDialog({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.preventDefault()
-              onCancel()
-            } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault()
               submitFromKeyboard()
             }
@@ -107,6 +106,6 @@ export function TextDialog({
           </button>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

@@ -45,10 +45,10 @@ export function useLineArtMaskPainting({
   }, [overlayRef, showBoost, showSuppress])
 
   useEffect(() => {
-    if (!mask || !tool || lastPointRef.current) return
+    if (!mask || lastPointRef.current) return
     workingRef.current = cloneLineArtMask(mask)
     draw()
-  }, [draw, mask, tool])
+  }, [draw, mask])
 
   const paintTo = useCallback(
     (clientX: number, clientY: number) => {

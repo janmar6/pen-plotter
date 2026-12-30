@@ -9,8 +9,12 @@ Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounte
 ## Features
 
 - **Vector drawing tools** — lines, circles, rectangles, polygons, freehand, and text set in Hershey stroke fonts (the single-stroke fonts pen plotters need)
-- **Fill patterns** — hatch, dots, and other pen-plottable fills inside closed shapes
-- **PNG import** — convert a photo into line art (edge extraction) or a halftone-style grid (circles, scribble, hatch), with interactive threshold/contrast controls and a brush to mask areas in or out
+- **Fill patterns** — hatch, dots, sashiko (Japanese embroidery, whole or in stitches) and other pen-plottable fills inside closed shapes
+- **Image import** — turn a photo into line art or a halftone-style grid (circles, scribble, hatch)
+  - Four looks to start from, from outlines only to every hair, with sliders for the amount of lines, light and dark areas, and shading
+  - Finds people: skin stays clean, faces get their own detail, and the background goes with one click. Click anything else to keep only that
+  - Brushes for more lines, fewer lines and erasing, and cropping to what's in view
+  - The models that find people run in the browser; photos are never uploaded
 - **Minecraft structures** — isometric drawings of villages, temples, bastions, end cities and more. Layouts are read in the browser from Mojang's download server and the [Minecraft Wiki](https://minecraft.wiki); no game files are included. Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft
 - **Technical drawings from 3D files** — open an STL, 3MF or OBJ and get a sheet with three views, a section, a 3D view, sizes, a hole table and a title block; or an engraving, or an exploded view of an assembly with a parts list
 - **Generative patterns** — mountains, plants, circuits, moiré, seas and piles of origami cranes, and more
@@ -21,7 +25,8 @@ Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounte
 - **Path optimization** — stroke ordering minimizes travel distance, and pen-down points are routed away from the paper's edge to avoid catching and creasing the sheet
 - **Calibration tools** — generators for dot-size and speed-calibration test charts
 - **Generative notebook pages** — produces a ready-to-plot monthly page layout
-- **Project save/load** — scenes persist as JSON
+- **Project save/load** — scenes persist as JSON, and the current drawing is kept in the browser between visits
+- **Keyboard shortcuts** — select all, copy, cut, paste and duplicate (`Ctrl`/`⌘` + `A`, `C`, `X`, `V`, `D`), arrow keys to nudge (1 mm, or 10 mm with `Shift`), `F` to fit the page
 - **G-code export** — `scene → paths → Klipper G-code`, tuned for the target machine profile
 
 ## Screenshots

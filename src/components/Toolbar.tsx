@@ -1,9 +1,12 @@
 import { useRef } from 'react'
+import { MOD_KEY, shortcutLabel } from '@/core/shortcut-label'
 import {
   DEFAULT_CIRCLE_SIZE_MM,
   DEFAULT_DOT_SIZE_MM,
   DEFAULT_PATTERN_SIZE_MM,
   type FillPatternId,
+  isRandomFill,
+  isSashiko,
 } from '@/core/fill-patterns'
 import { loadHandwritingFont } from '@/core/handwriting-font'
 import { HERSHEY_FONTS } from '@/fonts/hershey'
@@ -21,6 +24,7 @@ import {
   setFillPattern,
   setFontSize,
   setHideOutline,
+  setStitched,
   regenerateLabyrinthFill,
   setLineSpacing,
   setMessiness,
@@ -62,6 +66,18 @@ const FILL_PATTERNS: { id: FillPatternId; label: string }[] = [
   { id: 'square', label: 'Square grid' },
   { id: 'circles', label: 'Circles' },
   { id: 'labyrinth', label: 'Labyrinth' },
+]
+
+const SASHIKO_PATTERNS: { id: FillPatternId; label: string }[] = [
+  { id: 'asanoha', label: 'Asanoha · hemp leaf' },
+  { id: 'seigaiha', label: 'Seigaiha · sea waves' },
+  { id: 'shippo', label: 'Shippo · seven treasures' },
+  { id: 'kikko', label: 'Kikko · tortoiseshell' },
+  { id: 'higaki', label: 'Higaki · cypress fence' },
+  { id: 'yabane', label: 'Yabane · arrow feathers' },
+  { id: 'masu', label: 'Masu · nested boxes' },
+  { id: 'nowaki', label: 'Nowaki · grasses' },
+  { id: 'hitomezashi', label: 'Hitomezashi · one stitch' },
 ]
 
 type ToolbarProps = {
@@ -106,6 +122,7 @@ export function Toolbar({
     patternOffsetX,
     patternOffsetY,
     hideOutline,
+    isStitched,
     selectedIds,
     scene,
   } = useEditorStore()
@@ -160,7 +177,7 @@ export function Toolbar({
             <button
               type="button"
               className="tool-btn tool-btn-import"
-              title="Import PNG · Ctrl+V to paste"
+              title={`Import an image · ${shortcutLabel('V')} to paste`}
               onClick={() => pngInputRef.current?.click()}
             >
               <span className="tool-icon tool-icon-svg">
@@ -378,12 +395,19 @@ export function Toolbar({
                   {p.label}
                 </option>
               ))}
+              <optgroup label="Sashiko cloth">
+                {SASHIKO_PATTERNS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
-            {displayFillPattern === 'labyrinth' && (
+            {isRandomFill(displayFillPattern) && (
               <button
                 type="button"
                 className="icon-btn"
-                title="Regenerate labyrinth"
+                title="Another one"
                 onClick={() => regenerateLabyrinthFill()}
               >
                 ↻
@@ -407,6 +431,16 @@ export function Toolbar({
                 rangeMm={displayPatternSize * 2}
               />
             </div>
+          )}
+          {isSashiko(displayFillPattern) && (
+            <label className="slider-label">
+              <input
+                type="checkbox"
+                checked={selectedFillable?.fill ? selectedFillable.fill.isStitched === true : isStitched}
+                onChange={(e) => setStitched(e.target.checked)}
+              />
+              Sew it in stitches
+            </label>
           )}
           {displayFillPattern !== 'none' && displayFillPattern === 'circles' && (
             <SliderRow
@@ -433,12 +467,12 @@ export function Toolbar({
           )}
           {tool === 'polygon' && (
             <p className="hint" style={{ marginTop: '0.35rem' }}>
-              Click corners · click first point to close · Ctrl snaps to 0°/45°/90°
+              Click corners · click first point to close · {MOD_KEY} snaps to 0°/45°/90°
             </p>
           )}
           {tool === 'polyline' && (
             <p className="hint" style={{ marginTop: '0.35rem' }}>
-              Click points · double-click canvas to finish · Ctrl snaps to 0°/45°/90°
+              Click points · double-click canvas to finish · {MOD_KEY} snaps to 0°/45°/90°
             </p>
           )}
         </section>

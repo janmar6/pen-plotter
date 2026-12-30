@@ -70,6 +70,15 @@ const FILL_LABELS: Record<FillPatternId, string> = {
   square: 'square grid',
   circles: 'circles',
   labyrinth: 'labyrinth',
+  asanoha: 'asanoha',
+  seigaiha: 'seigaiha',
+  shippo: 'shippo',
+  kikko: 'kikko',
+  higaki: 'higaki',
+  yabane: 'yabane',
+  masu: 'masu',
+  nowaki: 'nowaki',
+  hitomezashi: 'hitomezashi',
 }
 
 function roleSortKey(role: PlotPolylineRole): number {

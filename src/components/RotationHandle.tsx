@@ -1,5 +1,6 @@
 import { useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { MOD_KEY } from '@/core/shortcut-label'
 import {
   applyRotationDelta,
   getObjectPivot,
@@ -76,7 +77,7 @@ export function RotationHandle({ object, zoom, pan, containerRect }: Props) {
       type="button"
       className="rotation-handle"
       style={{ left: screen.left, top: screen.top }}
-      title="Rotate (Ctrl: snap 45°)"
+      title={`Rotate (${MOD_KEY}: snap 45°)`}
       onMouseDown={onMouseDown}
     />,
     document.body,
