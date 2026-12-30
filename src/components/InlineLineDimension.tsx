@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { distance, formatMmNumber, parseMmInput, setLineLength } from '@/core/geometry'
 import type { Line } from '@/core/scene-model'
@@ -36,8 +36,8 @@ export function InlineLineDimension({ line, zoom, pan, containerRect }: Props) {
 
   return createPortal(
     <div
-      className="dimension-overlay"
-      style={{ left: screen.left, top: screen.top }}
+      className="dimension-overlay dimension-overlay--shape"
+      style={{ left: screen.left, top: screen.top, '--dock-top': `${containerRect.top + 8}px`, '--dock-left': `${containerRect.left + 8 + 0}px` } as CSSProperties}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <DimensionInput

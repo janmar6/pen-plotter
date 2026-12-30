@@ -12,12 +12,14 @@ import { isFileDrag, loadProjectFromFile, pickDroppedFile } from '@/core/file-dr
 import { HANDWRITING_LINE_SPACING, type Drawable, type LineArt, type PixelGrid, type Point } from '@/core/scene-model'
 import { applyRotationDelta, uprightLineArt } from '@/core/geometry'
 import { useEditorStore } from '@/hooks/useEditorStore'
+import { useCoarsePointer } from '@/hooks/useMedia'
 import { isTextEntryTarget } from '@/hooks/useKeyboardShortcuts'
 import {
   addCopies,
   addObject,
   addObjects,
   addText,
+  selectAfterDrawing,
   clearScene,
   getSelectedObjects,
   getState,
@@ -85,6 +87,7 @@ export function Editor() {
   const closePreview = useCallback(() => setPreviewOpen(false), [])
   const [fileDragActive, setFileDragActive] = useState(false)
   const fileDragDepth = useRef(0)
+  const isCoarse = useCoarsePointer()
 
   const dialogsOpen =
     textDialog !== null ||
@@ -264,7 +267,9 @@ export function Editor() {
 
   const handleTextConfirmPlace = useCallback((position: Point, content: string) => {
     addText(content, position)
-  }, [])
+    // Tapping to put it somewhere else shouldn't ask for more text.
+    if (isCoarse) selectAfterDrawing()
+  }, [isCoarse])
 
   const handleTextConfirmEdit = useCallback((id: string, content: string) => {
     updateTextContent(id, content)

@@ -35,6 +35,7 @@ import {
   selectObjects,
   setDimensionEdit,
   setDraft,
+  selectAfterDrawing,
   updateObjectLive,
   type DraftShape,
 } from '@/store/editor-store'
@@ -49,6 +50,8 @@ import { RotationHandle } from './RotationHandle'
 import { ShapeHandles } from './ShapeHandles'
 import { TextWrapHandles } from './TextWrapHandles'
 import { useColorScheme } from '@/hooks/useColorScheme'
+import { useCoarsePointer } from '@/hooks/useMedia'
+import { TouchActions } from './TouchActions'
 
 type Props = {
   onTextClick: (position: Point) => void
@@ -70,6 +73,32 @@ function usesTransformer(object: Drawable | null): boolean {
 }
 
 const POLYGON_CLOSE_MM = 3
+/** A fingertip covers about this much, so tapping near the first corner closes a polygon. */
+const FINGER_PX = 22
+const MIN_ZOOM = 0.25
+const MAX_ZOOM = 4
+const MAX_TOUCH_ZOOM = 12
+/** A finger that moved less than this tapped. */
+const TAP_PX = 8
+
+/** What the fingers on the canvas are doing. */
+type Touching =
+  | { kind: 'pan'; x: number; y: number; panX: number; panY: number; hasMoved: boolean }
+  /** Points, corners and text are placed when the finger lifts, so they can be aimed. */
+  | { kind: 'place' }
+  | { kind: 'draw' }
+  | { kind: 'pinch'; gap: number; zoom: number; atX: number; atY: number }
+  /** What's left of a pinch, or a shape being dragged. */
+  | { kind: 'ignore' }
+
+/** Shapes thinner than this on a touch screen get a single handle. */
+const TINY_PX = 48
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
+
+/** Where the buttons on top of the canvas are, on touch screens. */
+const TOUCH_ROOM = { top: 48, bottom: 68 }
+
+const isPlaced = (tool: string) => tool === 'text' || tool === 'polygon' || tool === 'polyline'
 
 function usesEndpointHandles(object: Drawable | null): boolean {
   return object?.type === 'line' || object?.type === 'circle'
@@ -82,6 +111,7 @@ function isPaperBackground(target: Konva.Node): boolean {
 
 export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLineArtEdit, suppressOverlays = false }: Props) {
   const { canvasTheme } = useColorScheme()
+  const isCoarse = useCoarsePointer()
   const { scene, tool, selectedIds, draft, dimensionEdit, canvasSize, pageRotation, gridSnapEnabled, gridSizeMm } =
     useEditorStore()
   const paper = getPaperDimensions(canvasSize, pageRotation)
@@ -121,6 +151,10 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   panRef.current = pan
   const transformNodeStart = useRef<{ x: number; y: number; rotation: number } | null>(null)
   const lastPaperFitKey = useRef<string | null>(null)
+  /** The pan of the last fit; still the current one when nobody has moved the page since. */
+  const fittedPan = useRef<Point | null>(null)
+  const touching = useRef<Touching | null>(null)
+  const [isAdding, setIsAdding] = useState(false)
 
   const selectedObject = selectedIds.length === 1
     ? scene.objects.find((o) => o.id === selectedIds[0]) ?? null
@@ -136,11 +170,12 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   }, [])
 
   const fitPage = useCallback(() => {
-    const fit = computeFitView(viewportSize.w, viewportSize.h, paperW, paperH)
+    const fit = computeFitView(viewportSize.w, viewportSize.h, paperW, paperH, isCoarse ? TOUCH_ROOM : undefined)
     if (!fit) return
     setZoom(fit.zoom)
     setPan(fit.pan)
-  }, [viewportSize.w, viewportSize.h, paperW, paperH])
+    fittedPan.current = fit.pan
+  }, [viewportSize.w, viewportSize.h, paperW, paperH, isCoarse])
 
   useKeyboardShortcuts({ onEscape: handleEscapeCanvas, onFitPage: fitPage })
 
@@ -175,16 +210,13 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
   useLayoutEffect(() => {
     if (viewportSize.w <= 0 || viewportSize.h <= 0) return
 
+    // Fits a new page, and keeps a fitted one fitted when the room around it changes.
     const paperFitKey = `${canvasSize}:${pageRotation}`
-    if (lastPaperFitKey.current === paperFitKey) return
+    if (lastPaperFitKey.current === paperFitKey && panRef.current !== fittedPan.current) return
 
-    const fit = computeFitView(viewportSize.w, viewportSize.h, paperW, paperH)
-    if (!fit) return
-
-    setZoom(fit.zoom)
-    setPan(fit.pan)
+    fitPage()
     lastPaperFitKey.current = paperFitKey
-  }, [canvasSize, pageRotation, viewportSize.w, viewportSize.h, paperW, paperH])
+  }, [canvasSize, pageRotation, viewportSize.w, viewportSize.h, fitPage])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -343,7 +375,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
 
     const scaleBy = 1.08
     const newZoom = e.evt.deltaY < 0 ? zoom * scaleBy : zoom / scaleBy
-    const clamped = Math.min(4, Math.max(0.25, newZoom))
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, newZoom))
 
     const mousePointTo = {
       x: (pointer.x - pan.x) / zoom,
@@ -375,6 +407,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         return
       }
 
+      const isTouch = !(e.evt instanceof MouseEvent)
       const pos = getPointerPosMm(stage)
 
       if (tool === 'select') {
@@ -391,9 +424,10 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
 
       if (tool === 'polygon') {
         if (draft?.type === 'polygon') {
-          if (draft.points.length >= 3 && distance(pos, draft.points[0]) < POLYGON_CLOSE_MM) {
+          if (draft.points.length >= 3 && distance(pos, draft.points[0]) < (isTouch ? Math.max(POLYGON_CLOSE_MM, FINGER_PX / (zoom * PIXELS_PER_MM)) : POLYGON_CLOSE_MM)) {
             addObject({ type: 'polygon', points: draft.points, fill: getDefaultFill() })
-            setDraft(null)
+            if (isTouch) selectAfterDrawing()
+            else setDraft(null)
           } else {
             const anchor = draft.points[draft.points.length - 1]
             const next = ctrlHeld ? snapLineEnd(anchor, pos, true) : pos
@@ -428,7 +462,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         setDraft({ type: 'freehand', points: [pos] })
       }
     },
-    [tool, onTextClick, dimensionEdit, spaceHeld, pan, getPointerPosMm, draft, ctrlHeld],
+    [tool, onTextClick, dimensionEdit, spaceHeld, pan, zoom, getPointerPosMm, draft, ctrlHeld],
   )
 
   const handleMouseMove = useCallback(
@@ -499,10 +533,109 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         setDraft(null)
       } else {
         startDimensionEdit(draft)
+        // The size can be changed on the shape itself; asking would open the keyboard every time.
+        if (!(e.evt instanceof MouseEvent)) {
+          commitDimensionEdit()
+          selectAfterDrawing()
+        }
       }
     },
     [isDrawing, draft, marquee, selectInMarquee, isPanning, startDimensionEdit],
   )
+
+  const handleTouchStart = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const stage = stageRef.current
+    if (!stage) return
+    const { touches } = e.evt
+    const box = stage.container().getBoundingClientRect()
+
+    if (touches.length >= 2) {
+      // The first finger may have started something; two fingers only move the page.
+      if (touching.current?.kind === 'draw') {
+        setIsDrawing(false)
+        setDraft(null)
+      }
+      stage.find((node: Konva.Node) => node.isDragging()).forEach((node) => node.stopDrag())
+      const [a, b] = [touches[0], touches[1]]
+      const { x, y } = panRef.current
+      touching.current = {
+        kind: 'pinch',
+        gap: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+        zoom,
+        atX: ((a.clientX + b.clientX) / 2 - box.left - x) / zoom,
+        atY: ((a.clientY + b.clientY) / 2 - box.top - y) / zoom,
+      }
+      return
+    }
+
+    // Puts away the keyboard, and applies what was typed.
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+    const isGrabbed = (node: Konva.Node | null): boolean => node != null && (node.draggable() || isGrabbed(node.getParent()))
+    if (isGrabbed(e.target)) {
+      touching.current = { kind: 'ignore' }
+    } else if (tool === 'select' && !dimensionEdit) {
+      const { x, y } = panRef.current
+      touching.current = { kind: 'pan', x: touches[0].clientX, y: touches[0].clientY, panX: x, panY: y, hasMoved: false }
+    } else if (isPlaced(tool)) {
+      touching.current = { kind: 'place' }
+      handleMouseMove()
+    } else {
+      touching.current = { kind: 'draw' }
+      handleBackgroundMouseDown(e)
+    }
+  }
+
+  const handleTouchMove = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const stage = stageRef.current
+    const now = touching.current
+    if (!stage || !now) return
+    const { touches } = e.evt
+
+    if (now.kind === 'pinch' && touches.length >= 2) {
+      const [a, b] = [touches[0], touches[1]]
+      const box = stage.container().getBoundingClientRect()
+      const gap = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+      const next = Math.min(MAX_TOUCH_ZOOM, Math.max(MIN_ZOOM, (now.zoom * gap) / now.gap))
+      setZoom(next)
+      setPan({
+        x: (a.clientX + b.clientX) / 2 - box.left - now.atX * next,
+        y: (a.clientY + b.clientY) / 2 - box.top - now.atY * next,
+      })
+    } else if (now.kind === 'pan') {
+      const [dx, dy] = [touches[0].clientX - now.x, touches[0].clientY - now.y]
+      if (!now.hasMoved && Math.hypot(dx, dy) < TAP_PX) return
+      now.hasMoved = true
+      setPan({ x: now.panX + dx, y: now.panY + dy })
+    } else if (now.kind === 'place' || now.kind === 'draw') {
+      handleMouseMove()
+    }
+  }
+
+  const handleTouchEnd = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const now = touching.current
+    if (e.evt.touches.length > 0) {
+      touching.current = { kind: 'ignore' }
+      return
+    }
+    touching.current = null
+    if (!now) return
+    // Without this the browser follows up with a click at the same spot, into a dialog that just opened.
+    if (e.evt.cancelable) e.evt.preventDefault()
+    if (now.kind === 'draw') handleMouseUp(e)
+    else if (now.kind === 'place') handleBackgroundMouseDown(e)
+    else if (now.kind === 'pan' && !now.hasMoved && (e.target === stageRef.current || isPaperBackground(e.target))) {
+      selectObject(null)
+    }
+  }
+
+  // The system took the touch over, for a call or its own gesture: nothing gets placed.
+  const handleTouchCancel = () => {
+    if (touching.current?.kind === 'draw') {
+      setIsDrawing(false)
+      setDraft(null)
+    }
+    touching.current = null
+  }
 
   const handleDragStart = useCallback(() => {
     beginGesture()
@@ -710,6 +843,25 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
     else shapeRefs.current.delete(id)
   }, [])
 
+  const editSelected = () => {
+    const object = selectedObject
+    if (object?.type === 'text') return () => onTextEdit(object.id, object.position, object.content, object.fontSize)
+    if (object?.type === 'pixelGrid' && object.source && onPixelGridEdit) return () => onPixelGridEdit(object)
+    if (object?.type === 'lineArt' && (object.source || object.pattern || object.structure) && onLineArtEdit) return () => onLineArtEdit(object)
+    return undefined
+  }
+
+  useEffect(() => {
+    if (selectedIds.length === 0) setIsAdding(false)
+  }, [selectedIds.length])
+
+  const selectedBounds = isCoarse && selectedObject ? getObjectBounds(selectedObject) : null
+  const isTiny =
+    selectedBounds != null &&
+    Math.min(selectedBounds.maxX - selectedBounds.minX, selectedBounds.maxY - selectedBounds.minY) * zoom * PIXELS_PER_MM < TINY_PX
+  // On something small, handles all around would leave nothing to drag it by.
+  const anchors = isTiny ? ['bottom-right'] : selectedObject?.type === 'text' ? CORNERS : [...CORNERS, 'middle-left', 'middle-right', 'top-center', 'bottom-center']
+
   const marqueeRect = marquee ? rectFromPoints(marquee.start, marquee.end) : null
   const cursor = isPanning ? 'grabbing' : spaceHeld ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
 
@@ -735,6 +887,10 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
         onMousemove={handleMouseMove}
         onMouseup={handleMouseUp}
         onMouseLeave={(e) => handleMouseUp(e)}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
         onDblClick={(e) => {
           if (tool !== 'polyline') return
           if (!(e.target === stageRef.current || isPaperBackground(e.target))) return
@@ -819,7 +975,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
                     selectedIds.includes(obj.id) &&
                     !dimensionEdit
                   }
-                  onSelect={selectObject}
+                  onSelect={(id, additive) => selectObject(id, additive || isAdding)}
                   onTextEdit={onTextEdit}
                   onPixelGridEdit={onPixelGridEdit}
                   onLineArtEdit={onLineArtEdit}
@@ -831,7 +987,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
               ))}
 
               {selectedIds.length === 1 && tool === 'select' && selectedObject && !dimensionEdit && usesEndpointHandles(selectedObject) && (
-                <ShapeHandles object={selectedObject} ctrlHeld={ctrlHeld} />
+                <ShapeHandles object={selectedObject} ctrlHeld={ctrlHeld} fingerMm={isCoarse ? 1 / (zoom * PIXELS_PER_MM) : null} />
               )}
 
               <DraftShapePreview draft={draft} dimensionEdit={dimensionEdit} />
@@ -855,14 +1011,11 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
                 borderStroke={canvasTheme.accent}
                 anchorFill={canvasTheme.accent}
                 anchorStroke={canvasTheme.ink}
-                anchorSize={8}
+                anchorSize={isCoarse ? 16 : 8}
+                anchorStyleFunc={(anchor) => anchor.hitStrokeWidth(isCoarse ? 20 : 8)}
                 anchorCornerRadius={0}
                 keepRatio={ctrlHeld || selectedObject?.type === 'text' || selectedObject?.type === 'pixelGrid' || selectedObject?.type === 'lineArt'}
-                enabledAnchors={
-                  selectedObject?.type === 'text'
-                    ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
-                    : ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'middle-left', 'middle-right', 'top-center', 'bottom-center']
-                }
+                enabledAnchors={anchors}
                 boundBoxFunc={(oldBox, newBox) => {
                   if (Math.abs(newBox.width) < 2 || Math.abs(newBox.height) < 2) return oldBox
                   return newBox
@@ -876,6 +1029,7 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
                   text={selectedObject}
                   pxPerMm={zoom * PIXELS_PER_MM}
                   snapMm={gridSnapEnabled ? gridSizeMm : null}
+                  isCoarse={isCoarse}
                 />
               )}
             </Group>
@@ -927,6 +1081,16 @@ export function DrawingCanvas({ onTextClick, onTextEdit, onPixelGridEdit, onLine
             />
           )}
         </>
+      )}
+
+      {isCoarse && !suppressOverlays && (
+        <TouchActions
+          draft={draft}
+          selected={tool === 'select' ? scene.objects.filter((o) => selectedIds.includes(o.id)) : []}
+          onEdit={editSelected()}
+          isAdding={isAdding}
+          onAdding={setIsAdding}
+        />
       )}
 
       <div className="canvas-status">

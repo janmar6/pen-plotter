@@ -27,7 +27,15 @@ export function resolveScheme(preference: ColorSchemePreference): ResolvedColorS
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
+/** `--surface` of each scheme, for the browser's own bars around the page on a phone. */
+const BAR_COLOR: Record<ResolvedColorScheme, string> = { light: '#fffef9', dark: '#1f1c1a' }
+
+export function applyScheme(scheme: ResolvedColorScheme) {
+  document.documentElement.dataset.theme = scheme
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BAR_COLOR[scheme])
+}
+
 /** Apply theme before React paints to avoid a flash. */
 export function initColorScheme() {
-  document.documentElement.dataset.theme = resolveScheme(getStoredPreference())
+  applyScheme(resolveScheme(getStoredPreference()))
 }

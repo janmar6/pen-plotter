@@ -7,11 +7,14 @@ export function computeFitView(
   viewportH: number,
   paperW: number,
   paperH: number,
+  /** Room to leave above and below for buttons on top of the canvas. */
+  room = { top: 0, bottom: 0 },
 ): { zoom: number; pan: { x: number; y: number } } | null {
   if (viewportW <= 0 || viewportH <= 0 || paperW <= 0 || paperH <= 0) return null
 
-  const availW = viewportW - FIT_PADDING_PX * 2
-  const availH = viewportH - FIT_PADDING_PX * 2
+  const padding = Math.min(FIT_PADDING_PX, Math.min(viewportW, viewportH) * 0.05)
+  const availW = viewportW - padding * 2
+  const availH = viewportH - padding * 2 - room.top - room.bottom
   const zoom = Math.min(availW / paperW, availH / paperH)
   const clampedZoom = Math.max(0.25, Math.min(4, zoom))
 
@@ -19,7 +22,7 @@ export function computeFitView(
     zoom: clampedZoom,
     pan: {
       x: (viewportW - paperW * clampedZoom) / 2,
-      y: (viewportH - paperH * clampedZoom) / 2,
+      y: (viewportH + room.top - room.bottom - paperH * clampedZoom) / 2,
     },
   }
 }

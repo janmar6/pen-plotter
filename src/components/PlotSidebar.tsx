@@ -140,6 +140,26 @@ export function PlotSidebar({ onExportGcode }: PlotSidebarProps) {
                     </span>
                   </span>
                 </button>
+                <span className="draw-order-move">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Draw ${layer.label} earlier`}
+                    disabled={index === 0}
+                    onClick={() => reorderPlotLayer(layer.id, preview.layers[index - 1].id)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Draw ${layer.label} later`}
+                    disabled={index === preview.layers.length - 1}
+                    onClick={() => reorderPlotLayer(layer.id, preview.layers[index + 1].id)}
+                  >
+                    ↓
+                  </button>
+                </span>
               </li>
             ))}
           </ul>

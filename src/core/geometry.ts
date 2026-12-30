@@ -726,7 +726,8 @@ export function formatMmNumber(value: number): string {
 }
 
 export function parseMmInput(value: string): number | null {
-  const n = parseFloat(value.replace(/mm/gi, '').trim())
+  // Many phone keyboards have a decimal comma, not a point.
+  const n = parseFloat(value.replace(/mm/gi, '').replace(',', '.').trim())
   return Number.isFinite(n) && n > 0 ? n : null
 }
 

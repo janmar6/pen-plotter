@@ -10,10 +10,13 @@ import {
   type RefObject,
 } from 'react'
 import { PEN_VISUAL_WIDTH } from '@/core/scene-model'
+import { useCoarsePointer } from '@/hooks/useMedia'
 
 const MIN_ZOOM = 1
 const MAX_ZOOM = 8
 const BUTTON_ZOOM_STEP = 1.5
+/** A finger has to move this far before it paints, so a second one can still join to zoom. */
+const TOUCH_START_PX = 6
 /** Keeps the plot canvas within a sensible amount of memory when zoomed in. */
 const MAX_CANVAS_PX = 4096
 
@@ -78,6 +81,10 @@ export function ImportPreview({
   const ringRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<{ fx: number; fy: number; vx: number; vy: number } | null>(null)
   const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const fingersRef = useRef(new Map<number, { x: number; y: number }>())
+  const pinchRef = useRef<{ gap: number; x: number; y: number } | null>(null)
+  const pendingPaintRef = useRef<ReactPointerEvent | null>(null)
+  const isCoarse = useCoarsePointer()
   const [zoom, setZoom] = useState(MIN_ZOOM)
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [view, setView] = useState<View>('plot')
@@ -186,6 +193,26 @@ export function ImportPreview({
   const onPointerDown = (e: ReactPointerEvent) => {
     const el = viewportRef.current
     if (!el) return
+    if (e.pointerType === 'touch') {
+      const fingers = fingersRef.current
+      if (e.isPrimary) fingers.clear()
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (fingers.size === 2) {
+        const [a, b] = [...fingers.values()]
+        // A stroke that has begun is finished first.
+        const isStroke = painting && !pendingPaintRef.current && brushRadius > 0
+        pendingPaintRef.current = null
+        panRef.current = null
+        if (!isStroke) pinchRef.current = { gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+        return
+      }
+      if (fingers.size > 2) return
+      if (painting) {
+        pendingPaintRef.current = e
+        moveRing(e)
+        return
+      }
+    }
     if (painting && e.button === 0) {
       onPaintStart(e)
       return
@@ -196,22 +223,47 @@ export function ImportPreview({
     panRef.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }
   }
 
+  const moveRing = (e: ReactPointerEvent) => {
+    const surface = surfaceRef.current?.getBoundingClientRect()
+    if (!ringRef.current || !surface) return
+    ringRef.current.style.left = `${e.clientX - surface.left}px`
+    ringRef.current.style.top = `${e.clientY - surface.top}px`
+  }
+
   const onPointerMove = (e: ReactPointerEvent) => {
+    const fingers = fingersRef.current
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const pinch = pinchRef.current
+    if (pinch && fingers.size >= 2) {
+      const [a, b] = [...fingers.values()]
+      const next = { gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      viewportRef.current?.scrollBy(pinch.x - next.x, pinch.y - next.y)
+      zoomAt(next.gap / pinch.gap, next.x, next.y)
+      pinchRef.current = next
+      return
+    }
+    const waiting = pendingPaintRef.current
+    if (waiting && Math.hypot(e.clientX - waiting.clientX, e.clientY - waiting.clientY) > TOUCH_START_PX) {
+      pendingPaintRef.current = null
+      if (brushRadius > 0) onPaintStart(waiting)
+    }
     const pan = panRef.current
     const el = viewportRef.current
     if (pan && el) {
       el.scrollLeft = pan.left - (e.clientX - pan.x)
       el.scrollTop = pan.top - (e.clientY - pan.y)
     }
-    const surface = surfaceRef.current?.getBoundingClientRect()
-    if (ringRef.current && surface) {
-      ringRef.current.style.left = `${e.clientX - surface.left}px`
-      ringRef.current.style.top = `${e.clientY - surface.top}px`
-    }
+    moveRing(e)
   }
 
-  const endPan = () => {
+  const endPan = (e: ReactPointerEvent) => {
     panRef.current = null
+    fingersRef.current.delete(e.pointerId)
+    pinchRef.current = null
+    const waiting = pendingPaintRef.current
+    pendingPaintRef.current = null
+    // A tap: paints one dab, or picks what is there.
+    if (waiting && e.type === 'pointerup') onPaintStart(waiting)
   }
 
   return (
@@ -325,8 +377,9 @@ export function ImportPreview({
         </span>
       </div>
       <p className="png-import-grid-hint">
-        {MOD_KEY} + scroll to zoom · {painting ? 'right-drag' : 'drag'} or scroll to pan
-        {painting ? ' · Alt/⌥ + scroll for brush size' : ''}
+        {isCoarse
+          ? `Pinch to zoom · ${painting ? 'two fingers' : 'drag'} to move`
+          : `${MOD_KEY} + scroll to zoom · ${painting ? 'right-drag' : 'drag'} or scroll to pan${painting ? ' · Alt/⌥ + scroll for brush size' : ''}`}
       </p>
     </div>
   )

@@ -26,8 +26,8 @@ export function RotationHandle({ object, zoom, pan, containerRect }: Props) {
 
   const anchor = getRotationHandleAnchor(object)
 
-  const onMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  const onPointerDown = useCallback(
+    (e: React.PointerEvent) => {
       e.preventDefault()
       e.stopPropagation()
 
@@ -39,7 +39,7 @@ export function RotationHandle({ object, zoom, pan, containerRect }: Props) {
 
       beginGesture()
 
-      const onMove = (ev: MouseEvent) => {
+      const onMove = (ev: PointerEvent) => {
         const snap = snapshot.current
         if (!snap) return
 
@@ -56,14 +56,16 @@ export function RotationHandle({ object, zoom, pan, containerRect }: Props) {
       }
 
       const onUp = () => {
-        window.removeEventListener('mousemove', onMove)
-        window.removeEventListener('mouseup', onUp)
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onUp)
         snapshot.current = null
         endGesture()
       }
 
-      window.addEventListener('mousemove', onMove)
-      window.addEventListener('mouseup', onUp)
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onUp)
     },
     [object, containerRect, pan, zoom],
   )
@@ -78,7 +80,7 @@ export function RotationHandle({ object, zoom, pan, containerRect }: Props) {
       className="rotation-handle"
       style={{ left: screen.left, top: screen.top }}
       title={`Rotate (${MOD_KEY}: snap 45°)`}
-      onMouseDown={onMouseDown}
+      onPointerDown={onPointerDown}
     />,
     document.body,
   )

@@ -10,18 +10,22 @@ const HANDLE_RADIUS = 1.2
 type Props = {
   object: Drawable
   ctrlHeld: boolean
+  /** Page mm per screen pixel when fingers do the pointing, to size the handles for them. */
+  fingerMm: number | null
 }
 
 function EndpointHandle({
   x,
   y,
   canvasTheme,
+  fingerMm,
   onDrag,
   onDragEnd,
 }: {
   x: number
   y: number
   canvasTheme: { accent: string; ink: string }
+  fingerMm: number | null
   onDrag: (pos: Point, node: Konva.Circle) => void
   onDragEnd?: () => void
 }) {
@@ -29,10 +33,11 @@ function EndpointHandle({
     <KonvaCircle
       x={x}
       y={y}
-      radius={HANDLE_RADIUS}
+      radius={fingerMm ? 9 * fingerMm : HANDLE_RADIUS}
+      hitStrokeWidth={fingerMm ? 26 * fingerMm : 'auto'}
       fill={canvasTheme.accent}
       stroke={canvasTheme.ink}
-      strokeWidth={0.3}
+      strokeWidth={fingerMm ? 1.5 * fingerMm : 0.3}
       draggable
       onMouseDown={(e) => { e.cancelBubble = true }}
       onDragStart={() => beginGesture()}
@@ -48,7 +53,7 @@ function EndpointHandle({
   )
 }
 
-export function ShapeHandles({ object, ctrlHeld }: Props) {
+export function ShapeHandles({ object, ctrlHeld, fingerMm }: Props) {
   const { canvasTheme } = useColorScheme()
 
   if (object.type === 'line') {
@@ -68,6 +73,7 @@ export function ShapeHandles({ object, ctrlHeld }: Props) {
           listening={false}
         />
         <EndpointHandle
+          fingerMm={fingerMm}
           canvasTheme={canvasTheme}
           x={object.start.x}
           y={object.start.y}
@@ -78,6 +84,7 @@ export function ShapeHandles({ object, ctrlHeld }: Props) {
           }}
         />
         <EndpointHandle
+          fingerMm={fingerMm}
           canvasTheme={canvasTheme}
           x={object.end.x}
           y={object.end.y}
@@ -105,6 +112,7 @@ export function ShapeHandles({ object, ctrlHeld }: Props) {
           listening={false}
         />
         <EndpointHandle
+        fingerMm={fingerMm}
         canvasTheme={canvasTheme}
         x={object.center.x + object.radius}
         y={object.center.y}

@@ -37,7 +37,7 @@ export function DimensionInput({ value, onChange, onSubmit, onCancel, autoFocus,
       if (replaceNext.current) {
         e.preventDefault()
         replaceNext.current = false
-        if (/[0-9.]/.test(e.key)) {
+        if (/[0-9.,]/.test(e.key)) {
           onChange(e.key)
         } else {
           onChange('')
@@ -59,6 +59,9 @@ export function DimensionInput({ value, onChange, onSubmit, onCancel, autoFocus,
       <input
         ref={inputRef}
         className="dimension-input"
+        inputMode="decimal"
+        enterKeyHint="done"
+        autoComplete="off"
         value={value}
         autoFocus={autoFocus}
         onChange={(e) => {

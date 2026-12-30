@@ -8,16 +8,18 @@ import { beginGesture, dragTextWidth, endGesture } from '@/store/editor-store'
 
 const HANDLE_WIDTH_PX = 8
 const HANDLE_HEIGHT_PX = 20
+const MIN_TOUCH_WIDTH_PX = 110
 
 type Props = {
   text: TextObject
   /** Screen pixels per page mm, to keep the handles the same size at any zoom. */
   pxPerMm: number
   snapMm: number | null
+  isCoarse: boolean
 }
 
 /** Handles on the sides of a text box: dragging one changes where the text wraps. */
-export function TextWrapHandles({ text, pxPerMm, snapMm }: Props) {
+export function TextWrapHandles({ text, pxPerMm, snapMm, isCoarse }: Props) {
   const { canvasTheme } = useColorScheme()
   const original = useRef<TextObject | null>(null)
   const frame = textFrame(text)
@@ -44,7 +46,7 @@ export function TextWrapHandles({ text, pxPerMm, snapMm }: Props) {
         height={HANDLE_HEIGHT_PX / pxPerMm}
         offsetX={HANDLE_WIDTH_PX / pxPerMm / 2}
         offsetY={HANDLE_HEIGHT_PX / pxPerMm / 2}
-        hitStrokeWidth={10 / pxPerMm}
+        hitStrokeWidth={(isCoarse ? 30 : 10) / pxPerMm}
         fill={canvasTheme.accent}
         stroke={canvasTheme.ink}
         strokeWidth={1 / pxPerMm}
@@ -83,6 +85,9 @@ export function TextWrapHandles({ text, pxPerMm, snapMm }: Props) {
       />
     )
   }
+
+  // On a short text they would leave no room to drag the text itself.
+  if (isCoarse && frame.width * pxPerMm < MIN_TOUCH_WIDTH_PX) return null
 
   return (
     <>

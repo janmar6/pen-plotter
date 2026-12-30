@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { MOD_KEY, shortcutLabel } from '@/core/shortcut-label'
 import {
   DEFAULT_CIRCLE_SIZE_MM,
@@ -18,7 +18,10 @@ import {
   type TextObject,
   type Tool,
 } from '@/core/scene-model'
+import { formatPlotDuration } from '@/core/plot-timing'
 import { useEditorStore } from '@/hooks/useEditorStore'
+import { useCoarsePointer } from '@/hooks/useMedia'
+import { usePlotPlayback } from '@/hooks/usePlotPlayback'
 import {
   rotateSelection,
   setFillPattern,
@@ -48,7 +51,7 @@ import { SliderRow } from './SliderRow'
 const DEFAULT_FONT_SIZE_MM = 4
 
 const TOOLS: { id: Tool; label: string; icon: string }[] = [
-  { id: 'select', label: 'Select', icon: '↖' },
+  { id: 'select', label: 'Select', icon: '↖\uFE0E' },
   { id: 'line', label: 'Line', icon: '╱' },
   { id: 'polyline', label: 'Polyline', icon: '⌁' },
   { id: 'circle', label: 'Circle', icon: '○' },
@@ -94,6 +97,8 @@ type ToolbarProps = {
   onOpenDotCalibration?: () => void
   onOpenSpeedCalibration?: () => void
 }
+
+type ToolbarPart = 'draw' | 'create' | 'options'
 
 export function Toolbar({
   previewOpen = false,
@@ -144,9 +149,21 @@ export function Toolbar({
   const displayFont = selectedText?.fontFamily ?? textFont
   const displayFontSize = selectedText?.fontSize ?? fontSize
   const pngInputRef = useRef<HTMLInputElement>(null)
+  const { preview } = usePlotPlayback()
+  const isCoarse = useCoarsePointer()
+  const click = isCoarse ? 'Tap' : 'Click'
+  // Only narrow screens show one part at a time; on others the tabs are hidden.
+  const [part, setPart] = useState<ToolbarPart | null>('draw')
+  const hasOptions = tool === 'text' || !!selectedText || showFillControls
+  const shownPart = part === 'options' && !hasOptions ? 'draw' : part
+  const partTabs: { id: ToolbarPart; label: string; disabled?: boolean }[] = [
+    { id: 'draw', label: 'Draw' },
+    { id: 'create', label: 'Create' },
+    { id: 'options', label: tool === 'text' || selectedText ? 'Text' : 'Fill', disabled: !hasOptions },
+  ]
 
   return (
-    <aside className={`toolbar ${previewOpen ? 'toolbar--preview-focus' : ''}`}>
+    <aside className={`toolbar ${previewOpen ? 'toolbar--preview-focus' : ''}`} data-part={shownPart ?? 'none'}>
       <header className="toolbar-brand">
         <h1 className="toolbar-title">
           <span className="toolbar-title-accent">Pen</span> Plotter
@@ -157,6 +174,7 @@ export function Toolbar({
 
       {!previewOpen && (
         <section className="toolbar-section">
+          <div className="toolbar-part part-draw">
           <h2>Draw</h2>
           <div className="tool-grid">
             {TOOLS.map((t) => (
@@ -172,6 +190,8 @@ export function Toolbar({
             ))}
           </div>
 
+          </div>
+          <div className="toolbar-part part-create">
           <h2 className="tool-group-title">Create</h2>
           <div className="tool-grid tool-grid-wide">
             <button
@@ -261,12 +281,13 @@ export function Toolbar({
               </button>
             </div>
           </details>
+          </div>
         </section>
       )}
 
       {!previewOpen && (
         (tool === 'text' || selectedText) && (
-          <section className="toolbar-section toolbar-group-section">
+          <section className="toolbar-section toolbar-group-section toolbar-part part-options">
             <h2>Text</h2>
             <div className="toolbar-fields">
               <div className="toolbar-field">
@@ -361,7 +382,7 @@ export function Toolbar({
                 </button>
               )}
               {!selectedText && (
-                <p className="hint hint-flush">Click canvas to place · Double-click text to edit</p>
+                <p className="hint hint-flush">{isCoarse ? 'Tap the page to place · Double-tap text to edit' : 'Click canvas to place · Double-click text to edit'}</p>
               )}
             </div>
           </section>
@@ -370,7 +391,7 @@ export function Toolbar({
 
       {!previewOpen && (
       showFillControls && (
-        <section className="toolbar-section toolbar-group-section">
+        <section className="toolbar-section toolbar-group-section toolbar-part part-options">
           <div className="fill-pattern-header">
             <h2>Fill pattern</h2>
             {displayFillPattern !== 'none' && (
@@ -467,12 +488,12 @@ export function Toolbar({
           )}
           {tool === 'polygon' && (
             <p className="hint" style={{ marginTop: '0.35rem' }}>
-              Click corners · click first point to close · {MOD_KEY} snaps to 0°/45°/90°
+              {click} corners · {click.toLowerCase()} first point to close{isCoarse ? '' : ` · ${MOD_KEY} snaps to 0°/45°/90°`}
             </p>
           )}
           {tool === 'polyline' && (
             <p className="hint" style={{ marginTop: '0.35rem' }}>
-              Click points · double-click canvas to finish · {MOD_KEY} snaps to 0°/45°/90°
+              {isCoarse ? 'Tap points, then Finish' : `Click points · double-click canvas to finish · ${MOD_KEY} snaps to 0°/45°/90°`}
             </p>
           )}
         </section>
@@ -481,7 +502,7 @@ export function Toolbar({
 
       {!previewOpen && (
         (selectedText && onEditText) || selectedIds.length > 0 ? (
-          <section className="toolbar-section">
+          <section className="toolbar-section toolbar-edit">
             <h2>Edit</h2>
             {selectedText && onEditText && (
               <button
@@ -517,6 +538,27 @@ export function Toolbar({
       )}
 
       {previewOpen && <PlotSidebar onExportGcode={onExportGcode} />}
+
+      {!previewOpen && (
+        <nav className="toolbar-tabs-bar" aria-label="Tools">
+          {partTabs.map(({ id, label, disabled }) => (
+            <button
+              key={id}
+              type="button"
+              className={shownPart === id ? 'active' : ''}
+              aria-expanded={shownPart === id}
+              disabled={disabled}
+              onClick={() => setPart(shownPart === id ? null : id)}
+            >
+              {label}
+            </button>
+          ))}
+          <button type="button" className="preview" disabled={preview.totalDurationSec <= 0} onClick={onTogglePreview}>
+            Preview
+            {preview.totalDurationSec > 0 && <small>{formatPlotDuration(preview.totalDurationSec)}</small>}
+          </button>
+        </nav>
+      )}
 
       <input
         ref={pngInputRef}

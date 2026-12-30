@@ -48,21 +48,27 @@ const HATCH_MIN_SEGMENT_MM = 0.8
 /** Each level halves the lines drawn: level 0 = every line, 1 = every 2nd, … */
 const HATCH_LEVELS = 5
 
+/** Longest side an image is worked on at; the pen can't show more. */
+const LOADED_MAX_PX = 3200
+
 export async function loadImageData(
   file: File,
 ): Promise<{ data: ImageData; width: number; height: number }> {
   const bitmap = await createImageBitmap(file)
+  // Phones take larger photos than their browsers can put on a canvas.
+  const scale = Math.min(1, LOADED_MAX_PX / Math.max(bitmap.width, bitmap.height))
+  const width = Math.max(1, Math.round(bitmap.width * scale))
+  const height = Math.max(1, Math.round(bitmap.height * scale))
   const canvas = document.createElement('canvas')
-  canvas.width = bitmap.width
-  canvas.height = bitmap.height
+  canvas.width = width
+  canvas.height = height
   const ctx = canvas.getContext('2d')
   if (!ctx) {
     bitmap.close()
     throw new Error('Could not create canvas context')
   }
-  ctx.drawImage(bitmap, 0, 0)
-  const width = bitmap.width
-  const height = bitmap.height
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(bitmap, 0, 0, width, height)
   const data = ctx.getImageData(0, 0, width, height)
   bitmap.close()
   return { data, width, height }

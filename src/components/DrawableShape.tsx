@@ -7,6 +7,7 @@ import { expandPixelGrid } from '@/core/pixel-art'
 import type { Drawable, LineArt, PixelGrid, Point } from '@/core/scene-model'
 import { PEN_VISUAL_WIDTH } from '@/core/scene-model'
 import { useColorScheme } from '@/hooks/useColorScheme'
+import { useCoarsePointer } from '@/hooks/useMedia'
 
 type Props = {
   object: Drawable
@@ -24,11 +25,18 @@ type Props = {
   onDragEnd: () => void
 }
 
+/** Runs on a double click and on a double tap. */
+const onDouble = (handler: ((e: Konva.KonvaEventObject<Event>) => void) | undefined) => ({
+  onDblClick: handler,
+  onDblTap: handler,
+})
+
 export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableShape(
   { object, selected, interactive, draggable, isTransforming, onSelect, onTextEdit, onPixelGridEdit, onLineArtEdit, onFocusCanvas, onDragStart, onDragMove, onDragEnd },
   ref,
 ) {
   const { canvasTheme } = useColorScheme()
+  const isCoarse = useCoarsePointer()
   const strokeColor = selected ? canvasTheme.accent : canvasTheme.ink
   const hideOutline = 'fill' in object && object.fill?.hideOutline === true
 
@@ -67,7 +75,8 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
   const lineProps = {
     stroke: strokeColor,
     strokeWidth: PEN_VISUAL_WIDTH,
-    hitStrokeWidth: interactive ? 8 : 0,
+    // A line is hard to hit with a finger.
+    hitStrokeWidth: interactive ? (isCoarse ? 12 : 8) : 0,
     listening: interactive,
   }
 
@@ -215,14 +224,14 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
       return (
         <Group
           {...groupProps}
-          onDblClick={
+          {...onDouble(
             interactive && object.source && onPixelGridEdit
-              ? (e: Konva.KonvaEventObject<MouseEvent>) => {
+              ? (e: Konva.KonvaEventObject<Event>) => {
                   e.cancelBubble = true
                   onPixelGridEdit(object)
                 }
-              : undefined
-          }
+              : undefined,
+          )}
         >
           {primitives.map((prim, i) => {
             switch (prim.type) {
@@ -308,14 +317,14 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
       return (
         <Group
           {...groupProps}
-          onDblClick={
+          {...onDouble(
             interactive && (object.source || object.pattern || object.structure) && onLineArtEdit
-              ? (e: Konva.KonvaEventObject<MouseEvent>) => {
+              ? (e: Konva.KonvaEventObject<Event>) => {
                   e.cancelBubble = true
                   onLineArtEdit(object)
                 }
-              : undefined
-          }
+              : undefined,
+          )}
         >
           {object.paths.map((path, i) =>
             path.length >= 2 ? (
@@ -352,14 +361,14 @@ export const DrawableShape = forwardRef<Konva.Group, Props>(function DrawableSha
         <Group
           {...groupProps}
           {...(isTransforming ? {} : { x: corner.x, y: corner.y, rotation })}
-          onDblClick={
+          {...onDouble(
             interactive
-              ? (e: Konva.KonvaEventObject<MouseEvent>) => {
+              ? (e: Konva.KonvaEventObject<Event>) => {
                   e.cancelBubble = true
                   onTextEdit(object.id, object.position, object.content, object.fontSize)
                 }
-              : undefined
-          }
+              : undefined,
+          )}
         >
           <Rect
             x={0}

@@ -25,6 +25,7 @@ Built for an Elegoo Neptune 4 3D printer repurposed as a pen plotter (pen mounte
 - **Path optimization** — stroke ordering minimizes travel distance, and pen-down points are routed away from the paper's edge to avoid catching and creasing the sheet
 - **Calibration tools** — generators for dot-size and speed-calibration test charts
 - **Generative notebook pages** — produces a ready-to-plot monthly page layout
+- **Works on phones and tablets** — draw with a finger, pinch to zoom, double-tap to edit
 - **Project save/load** — scenes persist as JSON, and the current drawing is kept in the browser between visits
 - **Keyboard shortcuts** — select all, copy, cut, paste and duplicate (`Ctrl`/`⌘` + `A`, `C`, `X`, `V`, `D`), arrow keys to nudge (1 mm, or 10 mm with `Shift`), `F` to fit the page
 - **G-code export** — `scene → paths → Klipper G-code`, tuned for the target machine profile

@@ -53,9 +53,11 @@ function MenuSubmenu({
   children,
   wide,
 }: Readonly<{ label: string; children: ReactNode; wide?: boolean }>) {
+  // Opens by hovering with a mouse; tapping is for touch, where the panel unfolds in place.
+  const [isOpen, setIsOpen] = useState(false)
   return (
-    <div className="menu-submenu">
-      <div className="menu-item menu-item-submenu" role="menuitem" aria-haspopup="true">
+    <div className={`menu-submenu${isOpen ? ' open' : ''}`}>
+      <div className="menu-item menu-item-submenu" role="menuitem" aria-haspopup="true" onClick={() => setIsOpen((open) => !open)}>
         <span className="menu-item-check" aria-hidden="true" />
         <span className="menu-item-label">{label}</span>
         <span className="menu-item-suffix menu-item-arrow" aria-hidden="true">
@@ -125,7 +127,9 @@ export function WorkspaceMenuBar({
   }, [openMenu])
 
   useEffect(() => {
-    const onDown = (event: MouseEvent) => {
+    const onDown = (event: PointerEvent) => {
+      // A tap beside the menu lands on the backdrop, which only closes it.
+      if (event.pointerType === 'touch') return
       if (!menuRef.current) return
       if (event.target instanceof Node && !menuRef.current.contains(event.target)) setOpenMenu(null)
     }
@@ -136,10 +140,10 @@ export function WorkspaceMenuBar({
       event.stopImmediatePropagation()
       setOpenMenu(null)
     }
-    globalThis.addEventListener('mousedown', onDown)
+    globalThis.addEventListener('pointerdown', onDown, true)
     globalThis.addEventListener('keydown', onKeyDown, true)
     return () => {
-      globalThis.removeEventListener('mousedown', onDown)
+      globalThis.removeEventListener('pointerdown', onDown, true)
       globalThis.removeEventListener('keydown', onKeyDown, true)
     }
   }, [])
@@ -159,6 +163,7 @@ export function WorkspaceMenuBar({
 
   return (
     <div className="workspace-menu-bar" ref={menuRef}>
+      {openMenu && <div className="menu-backdrop" onClick={() => setOpenMenu(null)} />}
       <div className="menu-bar-buttons">
         <div className="menu-bar-entry">
           <button
@@ -242,6 +247,15 @@ export function WorkspaceMenuBar({
             </div>
           )}
         </div>
+      </div>
+
+      <div className="menu-bar-history">
+        <button type="button" className="icon-btn" aria-label="Undo" disabled={!canUndo} onClick={undo}>
+          ↶
+        </button>
+        <button type="button" className="icon-btn" aria-label="Redo" disabled={!canRedo} onClick={redo}>
+          ↷
+        </button>
       </div>
 
       <input

@@ -217,6 +217,12 @@ export function setTool(tool: Tool) {
   notify()
 }
 
+/** Goes back to the select tool with the last shape still selected, ready to be moved. */
+export function selectAfterDrawing() {
+  state = { ...state, tool: 'select', draft: null, dimensionEdit: null }
+  notify()
+}
+
 export function setFontSize(size: number) {
   state = { ...state, fontSize: size }
   notify()

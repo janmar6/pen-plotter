@@ -75,12 +75,17 @@ export function TextDialog({
 
   return (
     <DialogOverlay onClose={onCancel}>
-      <form className="text-dialog" onSubmit={handleSubmit}>
+      <form className="text-dialog text-entry-dialog" onSubmit={handleSubmit}>
         <h3>{state.mode === 'edit' ? 'Edit text' : 'Place text'}</h3>
         <p className="text-dialog-pos">
           {state.mode === 'edit'
-            ? `${displayFontSize} mm · Enter for new lines · ${shortcutLabel('Enter')} to update`
-            : `Position: ${state.position.x.toFixed(1)}, ${state.position.y.toFixed(1)} mm · Size ${displayFontSize} mm · ${shortcutLabel('Enter')} to place`}
+            ? `${displayFontSize} mm`
+            : `Position: ${state.position.x.toFixed(1)}, ${state.position.y.toFixed(1)} mm · Size ${displayFontSize} mm`}
+          <span className="keyboard-hint">
+            {state.mode === 'edit'
+              ? ` · Enter for new lines · ${shortcutLabel('Enter')} to update`
+              : ` · ${shortcutLabel('Enter')} to place`}
+          </span>
         </p>
         <textarea
           ref={inputRef}

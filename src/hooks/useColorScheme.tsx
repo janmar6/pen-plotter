@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
+  applyScheme,
   getStoredPreference,
   resolveScheme,
   setStoredPreference,
@@ -22,7 +23,7 @@ export function ColorSchemeProvider({ children }: { children: ReactNode }) {
   const [resolved, setResolved] = useState<ResolvedColorScheme>(() => resolveScheme(preference))
 
   useEffect(() => {
-    document.documentElement.dataset.theme = resolved
+    applyScheme(resolved)
   }, [resolved])
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { formatMmNumber, parseMmInput } from '@/core/geometry'
 import type { Rectangle } from '@/core/scene-model'
@@ -67,8 +67,8 @@ export function InlineRectangleDimension({ rectangle, zoom, pan, containerRect }
   return createPortal(
     <>
       <div
-        className="dimension-overlay"
-        style={{ left: widthScreen.left, top: widthScreen.top }}
+        className="dimension-overlay dimension-overlay--shape"
+        style={{ left: widthScreen.left, top: widthScreen.top, '--dock-top': `${containerRect.top + 8}px`, '--dock-left': `${containerRect.left + 8 + 0}px` } as CSSProperties}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <DimensionInput
@@ -80,8 +80,8 @@ export function InlineRectangleDimension({ rectangle, zoom, pan, containerRect }
         />
       </div>
       <div
-        className="dimension-overlay"
-        style={{ left: heightScreen.left, top: heightScreen.top }}
+        className="dimension-overlay dimension-overlay--shape"
+        style={{ left: heightScreen.left, top: heightScreen.top, '--dock-top': `${containerRect.top + 8}px`, '--dock-left': `${containerRect.left + 8 + 122}px` } as CSSProperties}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <DimensionInput
