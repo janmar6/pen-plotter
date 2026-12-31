@@ -1,10 +1,12 @@
 import type { LineArtProcessInput } from './line-art'
-import { drawFace, faceOval, faceSize, faceSpots } from './line-art-faces'
+import { eyesAndMouth, faceOval, faceSize, faceSpots, inkSpots, insideMouth } from './line-art-faces'
 import { dropSpecks, flowScore, joinGaps, ridgeLines, wideBlur, type FlowMaps, type FlowSettings } from './line-art-flow'
 import { sampleLineArtMask } from './line-art-mask'
 import { buildGrayscale, pathLengthMm, scaleImageDataToProc, simplifyRdp, smoothPath, thinEdges, traceEdgePaths } from './line-art-pixels'
 import { borderLines, resizeField, snapToPhoto } from './photo-regions'
+import { faceInk, inkLines } from './line-art-ink'
 import { shadeStrokes } from './line-art-shading'
+import { toneLines } from './line-art-tone'
 import { PEN_VISUAL_WIDTH, type LineArtSettings, type Point } from './scene-model'
 
 /** Sizes in the settings are for an image this large, so they look the same at any size. */
@@ -12,8 +14,6 @@ const REFERENCE_PX = 480
 const MAX_PX = 1300
 /** Gaps up to this many mm between strokes that point at each other are closed. */
 const JOIN_MM = 1.6
-/** Faces up to this wide on paper (mm) get drawn features when that is left to us. */
-export const SMALL_FACE_MM = 24
 
 /** Distance between shading strokes, on average. */
 const SHADE_MM = 2
@@ -54,7 +54,9 @@ function eyesFit(face: Point[], gray: Float32Array, width: number, height: numbe
     }, 0) / list.length
   const skin = tone([50, 280, 151])
   const depth = Math.min(tone([50, 101, 118, 117]) - tone([159, 158, 160, 468, 161, 157]), tone([280, 330, 347, 346]) - tone([386, 385, 387, 473, 388, 384]))
-  return Math.abs(depth) > skin * 0.08
+  // Dark glasses: everything around the eyes is dark too, not only the eyes themselves.
+  const around = tone([223, 443, 230, 450, 119, 348])
+  return Math.abs(depth) > skin * 0.08 && around > skin * 0.55
 }
 
 /**
@@ -96,6 +98,94 @@ function addColourEdges(score: Float32Array, image: { data: Uint8ClampedArray; w
   }
 }
 
+/**
+ * The tones of a face against its own light and dark, so shading shows its form whatever the
+ * colour of the skin or the light. Takes the face out of `soft`, by making it white there.
+ */
+function shadeByFace(soft: Float32Array, oval: Point[], hair: Float32Array | null, width: number, height: number, facePx: number) {
+  const rect = around(oval, 1, width, height)
+  const inFace = new Uint8Array(rect.w * rect.h)
+  const tone = cropField(soft, width, rect)
+  const seen: number[] = []
+  for (let i = 0; i < tone.length; i++) {
+    if (!inside({ x: rect.x + (i % rect.w), y: rect.y + Math.floor(i / rect.w) }, oval)) continue
+    // A fringe is shaded like the rest of the hair.
+    if (hair && hair[(rect.y + Math.floor(i / rect.w)) * width + rect.x + (i % rect.w)] > 0.4) continue
+    inFace[i] = 1
+    if (i % 5 === 0) seen.push(tone[i])
+    soft[(rect.y + Math.floor(i / rect.w)) * width + rect.x + (i % rect.w)] = 1
+  }
+  seen.sort((a, b) => a - b)
+  const [dark, light] = [seen[Math.floor(seen.length * 0.04)] ?? 0, seen[Math.floor(seen.length * 0.93)] ?? 1]
+  const range = Math.max(0.12, light - dark)
+  const form = wideBlur(tone, rect.w, rect.h, facePx * 0.012)
+  return { rect, inFace, tone: form.map((v) => 0.08 + 0.92 * Math.max(0, Math.min(1, (v - dark) / range)) ** 1.25) }
+}
+
+/** Marks the pixels inside a shape. */
+function fillShape(area: Uint8Array, shape: Point[], width: number, height: number) {
+  const box = around(shape, 1, width, height)
+  for (let y = box.y; y < box.y + box.h; y++) for (let x = box.x; x < box.x + box.w; x++) if (inside({ x, y }, shape)) area[y * width + x] = 1
+}
+
+/** Distance from a spot to the line between two points. */
+function nearSide(x: number, y: number, a: Point, b: Point): number {
+  const [dx, dy] = [b.x - a.x, b.y - a.y]
+  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+  return Math.hypot(x - a.x - dx * t, y - a.y - dy * t)
+}
+
+/** Pixels of a face are this large on paper, between a fine and a coarse end. */
+const INK_MM = [0.06, 0.14]
+
+/** One part of the photo in shades of gray, straight from its own pixels. */
+function closeUp(image: ImageData, r: Rect, width: number, height: number, input: LineArtProcessInput): Float32Array {
+  const data = new Uint8ClampedArray(r.w * r.h * 4)
+  for (let y = 0; y < r.h; y++) data.set(image.data.subarray(((r.y + y) * image.width + r.x) * 4, ((r.y + y) * image.width + r.x + r.w) * 4), y * r.w * 4)
+  const small = scaleImageDataToProc({ data, width: r.w, height: r.h } as ImageData, Math.max(width, height))
+  const { gamma, blackPoint, whitePoint } = input.settings
+  const values = buildGrayscale(small.data, small.width, small.height, 1, 0, input.invert, gamma, blackPoint, whitePoint)
+  const gray = small.width === width && small.height === height ? values : resizeField({ ...small, values }, width, height)
+  return wideBlur(gray, width, height, (width / small.width) * 0.45)
+}
+
+/** The dark shapes of one face, in mm. `isFree` tells where drawing is allowed. */
+function inkFace(image: ImageData, input: LineArtProcessInput, face: Point[], sizeMm: number, hasEyes: boolean, isFree: (p: Point) => boolean) {
+  const { widthMm, heightMm, settings } = input
+  const r = around(face.map((p) => ({ x: p.x * image.width, y: p.y * image.height })), (sizeMm / widthMm) * image.width * 0.1, image.width, image.height)
+  if (r.w < 8 || r.h < 8) return null
+  const mm = Math.max(INK_MM[0], Math.min(INK_MM[1], sizeMm / 420))
+  const [width, height] = [Math.round(((r.w / image.width) * widthMm) / mm), Math.round(((r.h / image.height) * heightMm) / mm)]
+  const toPatch = (p: Point) => ({ x: ((p.x * image.width - r.x) / r.w) * width, y: ((p.y * image.height - r.y) / r.h) * height })
+  const facePx = sizeMm / mm
+  const outline = faceOval(face).map(toPatch)
+  const [oval, part] = [new Float32Array(width * height), new Uint8Array(width * height)]
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (inside({ x, y }, outline)) oval[y * width + x] = 1
+  const features = inkSpots(face, hasEyes)
+  for (const [n, { shape, reach }] of features.entries()) {
+    const points = shape.map(toPatch)
+    const box = around(points, reach * facePx + 1, width, height)
+    const d = Math.ceil(reach * facePx)
+    // As wide as the shape and a bit around it.
+    for (let y = box.y; y < box.y + box.h; y++) {
+      for (let x = box.x; x < box.x + box.w; x++) {
+        const i = y * width + x
+        if (inside({ x, y }, points) || points.some((p, k) => nearSide(x, y, p, points[(k + 1) % points.length]) < d)) {
+          // Where two meet, a pixel belongs to the one it lies in.
+          if (!part[i] || inside({ x, y }, points)) part[i] = n + 1
+        }
+      }
+    }
+  }
+  const ink = faceInk({ gray: closeUp(image, r, width, height, input), width, height, mm, facePx, oval, part, cutoffs: features.map((f) => f.cutoff) }, settings.faceDetail)
+  const toPhoto = (p: Point) => ({ x: (r.x + ((p.x + 0.5) / width) * r.w) / image.width, y: (r.y + ((p.y + 0.5) / height) * r.h) / image.height })
+  for (let i = 0; i < ink.length; i++) if (ink[i] && !isFree(toPhoto({ x: i % width, y: Math.floor(i / width) }))) ink[i] = 0
+  const lines = inkLines(ink, width, height, mm).map((line) => simplifyRdp(line, 0.05 / mm).map(toPhoto).map((p) => ({ x: p.x * widthMm, y: p.y * heightMm })))
+  const covered: Point[] = []
+  for (let i = 0; i < ink.length; i++) if (ink[i]) covered.push(toPhoto({ x: i % width, y: Math.floor(i / width) }))
+  return { lines, covered }
+}
+
 /** Traces a photo into pen lines, in mm from its top left corner. */
 export function traceFlow(image: ImageData, input: LineArtProcessInput & { settings: LineArtSettings }): Point[][] {
   const { widthMm, heightMm, settings } = input
@@ -132,8 +222,8 @@ export function traceFlow(image: ImageData, input: LineArtProcessInput & { setti
     highlights: settings.highlights,
     scale,
   }
-  const score = flowScore(gray, width, height, base, { calm: skin })
-  addColourEdges(score, small, tones, width, height, base, skin)
+  const score = settings.lines ? flowScore(gray, width, height, base, { calm: skin }) : new Float32Array(n)
+  if (settings.lines) addColourEdges(score, small, tones, width, height, base, skin)
 
   /** Looks at one part again with its own settings and blends the answer in. */
   const lookAgain = (r: Rect, weight: Float32Array, changed: Partial<FlowSettings>, maps: FlowMaps) => {
@@ -152,10 +242,10 @@ export function traceFlow(image: ImageData, input: LineArtProcessInput & { setti
     const pixels = face.map((p) => ({ x: p.x * width, y: p.y * height }))
     const sizeMm = faceSize(face, widthMm, heightMm)
     const fits = eyesFit(pixels, gray, width, height)
-    return { face, pixels, sizeMm, isDrawn: fits && (settings.faceFeatures === 'drawn' || (settings.faceFeatures === 'auto' && sizeMm < SMALL_FACE_MM)) }
+    return { face, pixels, sizeMm, fits }
   })
   for (const { face, pixels, sizeMm } of faces) {
-    if (settings.faceDetail <= 0) continue
+    if (settings.faceDetail <= 0 || !settings.lines) continue
     const facePx = sizeMm / sx
     const r = around(pixels, facePx * 0.35, width, height)
     if (r.w < 8 || r.h < 8) continue
@@ -173,20 +263,22 @@ export function traceFlow(image: ImageData, input: LineArtProcessInput & { setti
     }
     const near = wideBlur(spots, r.w, r.h, facePx * 0.025)
     const eager = settings.faceDetail
+    // The upper half of the slider brings out faint folds, cheekbones and wrinkles.
+    const faint = 1 + eager * 0.4 + Math.max(0, eager - 0.5) * 4
     lookAgain(
       r,
       wideBlur(weight, r.w, r.h, facePx * 0.03),
       // A face needs lines that suit its own size, whatever the rest of the drawing uses.
-      { sigma: Math.max(0.6, Math.min(base.sigma, 1.2 * scale, facePx / (90 + eager * 90))), threshold: Math.min(base.threshold, 0.012), calm: Math.min(settings.calm, 0.6) },
+      { sigma: Math.max(0.6, Math.min(base.sigma, 1.2 * scale, facePx / (90 + eager * 90))), threshold: Math.min(base.threshold, 0.012), calm: Math.min(settings.calm, 0.6) * Math.min(1, 1.6 - eager) },
       {
-        sensitivity: near.map((v) => (1 + eager * 0.4) * (1 - v) + v * (1.4 + eager * 3)),
+        sensitivity: near.map((v) => faint * (1 - v) + v * Math.max(faint, 1.4 + eager * 3)),
         // Texture around the eyes and mouth is what we came for.
-        calm: skin ? cropField(skin, width, r).map((v, i) => v * (1 - near[i] * 0.8)) : null,
+        calm: skin ? cropField(skin, width, r).map((v, i) => v * (1 - near[i] * 0.8) * Math.min(1, 1.7 - eager * 1.2)) : null,
       },
     )
   }
 
-  if (boost) {
+  if (boost && settings.lines) {
     const spots: Point[] = []
     for (let i = 0; i < n; i += 7) if (boost[i] > 0.02) spots.push({ x: i % width, y: Math.floor(i / width) })
     if (spots.length > 0) {
@@ -221,28 +313,30 @@ export function traceFlow(image: ImageData, input: LineArtProcessInput & { setti
     borders = borderLines(labels, width, height, (4 / sx) ** 2)
   }
 
-  const paper = (p: Point) => ({ x: p.x * widthMm, y: p.y * heightMm })
-  const drawn: Point[][] = []
-  for (const { face, pixels, sizeMm, isDrawn } of faces) {
-    if (!isDrawn) continue
-    const facePx = sizeMm / sx
-    const isCut = cut && cut[Math.min(height - 1, Math.max(0, Math.round(pixels[4].y))) * width + Math.min(width - 1, Math.max(0, Math.round(pixels[4].x)))] > 0.5
-    if (isCut) continue
-    // Painting "fewer lines" over a drawn face takes it out.
-    if (suppress && suppress[Math.min(n - 1, Math.max(0, Math.round(pixels[4].y) * width + Math.round(pixels[4].x)))] > 0.5) continue
-    // Clear the photo's crumbs from inside the face, but leave its edge to the photo.
-    const oval = faceOval(pixels)
-    const center = pixels[4]
-    const inner = oval.map((p) => ({ x: center.x + (p.x - center.x) * 0.86, y: center.y + (p.y - center.y) * 0.9 }))
-    const r = around(inner, 1, width, height)
-    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (inside({ x, y }, inner)) score[y * width + x] = 0
-    // Does the photo show the jaw by itself?
-    const jaw = oval.slice(8, 29)
-    const seen = jaw.filter((p) => {
-      for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (score[Math.round(p.y + y * facePx * 0.02) * width + Math.round(p.x + x * facePx * 0.02)] > 0.8) return true
-      return false
-    }).length
-    drawn.push(...drawFace(face, paper, sizeMm, !borders && seen < jaw.length * 0.5))
+  const inked: Point[][] = []
+  /** Eyes and mouths: shading would make them muddy. */
+  const clear = new Uint8Array(n)
+  const hair = people ? resizeField(people.hair, width, height) : null
+  const inkedArea = new Float32Array(n)
+  for (const { face, pixels, sizeMm, fits } of faces) {
+    if (!settings.lines || settings.faceDetail <= 0) continue
+    const found = inkFace(image, input, face, sizeMm, fits, (p) => {
+      const i = Math.min(height - 1, Math.floor(p.y * height)) * width + Math.min(width - 1, Math.floor(p.x * width))
+      // A fringe over a brow isn't part of it.
+      return !(cut && cut[i] > 0.5) && !(suppress && suppress[i] > 0.5) && !(hair && hair[i] > 0.45)
+    })
+    if (!found) continue
+    inked.push(...found.lines)
+    if (fits) for (const shape of eyesAndMouth(pixels)) fillShape(clear, shape, width, height)
+    const teeth = new Uint8Array(n)
+    fillShape(teeth, insideMouth(pixels), width, height)
+    for (let i = 0; i < n; i++) if (teeth[i]) score[i] = 0
+    for (const p of found.covered) inkedArea[Math.min(height - 1, Math.floor(p.y * height)) * width + Math.min(width - 1, Math.floor(p.x * width))] = 1
+  }
+  if (inkedArea.some((v) => v > 0)) {
+    // Right beside ink the photo's own lines would only double its rim.
+    const close = wideBlur(inkedArea, width, height, 0.3 / sx)
+    for (let i = 0; i < n; i++) if (close[i] > 0.12) score[i] = 0
   }
 
   const ridges = ridgeLines(score, width, height)
@@ -255,7 +349,7 @@ export function traceFlow(image: ImageData, input: LineArtProcessInput & { setti
 
   const traced = joinGaps(traceEdgePaths(thinEdges(ridges, width, height), width, height, 2), JOIN_MM / sx)
   // The short lines of a face matter however few the rest of the drawing has.
-  const ovals = settings.faceDetail > 0 ? faces.map(({ pixels, sizeMm }) => ({ shape: faceOval(pixels), shortest: sizeMm * FACE_SPECK })) : []
+  const ovals = settings.faceDetail > 0 ? faces.map(({ pixels, sizeMm }) => ({ shape: faceOval(pixels), shortest: sizeMm * FACE_SPECK * (1.5 - settings.faceDetail) })) : []
   const shortestAt = (path: Point[], wanted: number) => {
     const middle = path[path.length >> 1]
     return ovals.reduce((least, { shape, shortest }) => (shortest < least && inside(middle, shape) ? shortest : least), wanted)
@@ -290,15 +384,21 @@ export function traceFlow(image: ImageData, input: LineArtProcessInput & { setti
   if (settings.shading > 0) {
     const skip = new Uint8Array(n)
     for (let i = 0; i < n; i++) if ((cut && cut[i] > 0.5) || (suppress && suppress[i] > 0.5)) skip[i] = 1
-    // Small drawn faces have no room for strokes between their lines.
-    for (const { pixels, isDrawn } of faces) {
-      if (!isDrawn) continue
-      const oval = faceOval(pixels)
-      const r = around(oval, 1, width, height)
-      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (inside({ x, y }, oval)) skip[y * width + x] = 1
+    // A white rim keeps the features readable.
+    const beside = wideBlur(inkedArea, width, height, 0.35 / sx)
+    for (let i = 0; i < n; i++) if (beside[i] > 0.1 || clear[i]) skip[i] = 1
+    const soft = wideBlur(gray, width, height, 0.7 / sx)
+    const faceTones = faces.map(({ pixels, sizeMm }) => ({ sizeMm, ...shadeByFace(soft, faceOval(pixels), hair, width, height, sizeMm / sx) }))
+    const strokes = shadeStrokes(soft, skip, width, height, settings.shading, SHADE_MM, sx)
+    // Strokes that suit the whole picture are too coarse for a small face, so faces get their own.
+    for (const { rect: r, inFace, tone, sizeMm } of faceTones) {
+      const none = Uint8Array.from(inFace, (v, i) => (v ? skip[(r.y + Math.floor(i / r.w)) * width + r.x + (i % r.w)] : 1))
+      strokes.push(...shadeStrokes(tone, none, r.w, r.h, settings.shading, Math.min(SHADE_MM, sizeMm * 0.045), sx, true).map((path) => path.map((p) => ({ x: p.x + r.x, y: p.y + r.y }))))
     }
-    const strokes = shadeStrokes(wideBlur(gray, width, height, 0.7 / sx), skip, width, height, settings.shading, SHADE_MM, sx)
     paths.push(...strokes.map((path) => path.map((p) => ({ x: p.x * sx, y: p.y * sy }))))
   }
-  return [...paths, ...drawn.filter((path) => path.length > 1)]
+  if (settings.tone !== 'none') {
+    paths.push(...toneLines(image, input, { width, height, suppress, boost, cut: cut ?? null, clear }))
+  }
+  return [...paths, ...inked.filter((path) => path.length > 1)]
 }

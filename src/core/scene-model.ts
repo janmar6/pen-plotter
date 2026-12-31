@@ -124,21 +124,30 @@ export type LineArtSettings = {
   cleanUp: number
   /** 0–1: how much skin texture is ignored, where skin was recognised. */
   skin: number
-  /** 0–1: how much finer and more eagerly recognised faces are traced. */
+  /** 0–1: how much of a recognised face is shown. */
   faceDetail: number
-  /** Eyes, nose and mouth traced from the photo or drawn; 'auto' draws them on small faces. */
-  faceFeatures: 'auto' | 'photo' | 'drawn'
   /** One line around everything that isn't cut away. */
   outline: boolean
   /** Lines where hair, skin and clothes meet. */
   partLines: boolean
   /** 0–1: diagonal strokes in the dark parts; 0 = none. */
   shading: number
+  /** Whether the lines in the photo are drawn; without them only outlines and tone are. */
+  lines: boolean
+  /** Lines all over the picture that show how dark it is. */
+  tone: 'none' | 'wave' | 'hatch'
+  /** Distance between them (mm); for hatch lines, where it is darkest. */
+  toneSpacing: number
+  toneDirection: 'horizontal' | 'vertical' | 'cross'
+  /** How many spots across the picture the tone is measured at. */
+  toneDetail: number
 }
 
-/** Brush mask stored with line art — R = suppress, G = boost (0–255 each). */
+/** Brush mask stored with line art — R = suppress, G = boost, B = cut (0–255 each). */
 export type LineArtMask = {
   dataUrl: string
+  /** Where finished lines were rubbed out, in every channel. */
+  wipedUrl?: string
   width: number
   height: number
 }
@@ -173,6 +182,16 @@ export type LineArtSource = {
   boostEnabled?: boolean
 }
 
+/** Where the eraser went, in mm. */
+export type EraserStroke = {
+  points: Point[]
+  radius: number
+  /** The points are the corners of an area, and everything inside is gone. */
+  isArea?: boolean
+}
+
+export type EraserShape = 'free' | 'line' | 'box'
+
 export type LineArt = DrawableBase & {
   type: 'lineArt'
   x: number
@@ -181,8 +200,12 @@ export type LineArt = DrawableBase & {
   heightMm: number
   /** Size of the frame before it was turned; the frame above goes around the turned one. */
   uprightMm?: { width: number; height: number }
+  /** The picture is flipped left to right, before it is turned. */
+  isMirrored?: boolean
   /** Paths in mm relative to (x, y). */
   paths: Point[][]
+  /** Rubbed out on the page, relative to (x, y) like the paths. Kept for artwork that can be edited again. */
+  erased?: EraserStroke[]
   source?: LineArtSource
   /** Set when the artwork was generated rather than traced from an image. */
   pattern?: PatternSettings
@@ -231,6 +254,8 @@ export type PixelGrid = DrawableBase & {
   /** Grayscale tone 0–255 per cell, row-major. */
   cells: number[]
   style: PixelArtStyle
+  /** The picture is flipped left to right, before it is turned. */
+  isMirrored?: boolean
   threshold?: number
   source?: PixelGridSource
 }
@@ -266,6 +291,7 @@ export type Tool =
   | 'rectangle'
   | 'polygon'
   | 'freehand'
+  | 'eraser'
   | 'text'
 
 export const DEFAULT_STROKE: StrokeStyle = { type: 'solid' }

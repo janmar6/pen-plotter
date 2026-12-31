@@ -11,6 +11,8 @@ import {
   cropLineArtMask,
   createEmptyLineArtMask,
   lineArtMaskIsEmpty,
+  paintLineArtMask,
+  wipeArea,
   lineArtMaskSize,
   loadLineArtMaskAsync,
   maskChannelIsEmpty,
@@ -24,24 +26,22 @@ import {
   renderLineArtPreview,
   type LineArtProcessInput,
 } from '@/core/line-art'
-import { LINE_ART_START } from '@/core/line-art-looks'
+import { currentStyle, LINE_ART_START, LINE_ART_STYLES, styleSettings, type LineArtStyleId } from '@/core/line-art-looks'
 import { cutMask } from '@/core/photo-cut'
 import type { PhotoMask } from '@/core/photo-parts'
+import { erasedOnPicture } from '@/core/eraser'
+import { searchThing } from '@/core/photo-search'
 import {
   capturePixelGridSource,
   computeGridFromDensity,
-  DEFAULT_WAVE_SPACING_MM,
   defaultImportOptions,
-  hatchDirection,
   importOptionsFromGrid,
   importOptionsFromLineArt,
-  importStyleOptions,
   loadImageData,
   loadImageDataFromUrl,
-  maxGridDensity,
+  GRID_MAX,
   processImageData,
   renderPlotPreview,
-  type HatchDirection,
   type ImportStyleId,
   type PngImportOptions,
 } from '@/core/pixel-art'
@@ -77,39 +77,18 @@ type Props = {
 const MASK_HISTORY_MAX = 40
 const BRUSH_MIN_MM = 1
 const BRUSH_MAX_MM = 40
-const HATCH_DIRECTIONS: { id: HatchDirection; label: string }[] = [
-  { id: 'horizontal', label: 'Horizontal' },
-  { id: 'vertical', label: 'Vertical' },
-  { id: 'cross', label: 'Both' },
-]
+/** Retired styles, only offered while editing an import that already uses one. */
+const OLD_STYLES: Partial<Record<ImportStyleId, string>> = { circle: 'Circles (variable size)', scribble: 'Scribble', dot: 'Dots', square: 'Squares', 'square-fill': 'Filled squares' }
 const MASK_TOOLS: { id: PhotoTool | null; label: string; title: string }[] = [
   { id: null, label: 'Move', title: 'Pan the preview' },
   { id: 'boost', label: 'More lines', title: 'Paint where you want more and finer lines' },
   { id: 'suppress', label: 'Fewer lines', title: 'Paint where you want lines gone' },
-  { id: 'erase', label: 'Eraser', title: 'Erase painted “more” and “fewer” areas' },
+  { id: 'wipe', label: 'Eraser', title: 'Rub out lines you don’t want' },
+  { id: 'erase', label: 'Unpaint', title: 'Take away what you painted or erased, so the lines come back' },
 ]
-
-function defaultStyleForKind(kind: PixelArtStyle['kind']): PixelArtStyle {
-  const size = { minSize: 0.12, maxSize: 0.42 }
-  switch (kind) {
-    case 'scribble':
-      return { kind: 'scribble', minSize: 0.25, maxSize: 0.5 }
-    case 'hatch':
-      return { kind: 'hatch', ...size, hatchAngle: 'cross' }
-    case 'wave':
-      return { kind: 'wave', ...size, lineSpacingMm: DEFAULT_WAVE_SPACING_MM }
-    default:
-      return { kind: 'circle', ...size }
-  }
-}
-
-function defaultDensity(style: ImportStyleId): number {
-  return style === 'hatch' || style === 'wave' ? 160 : 48
-}
 
 const percent = (v: number) => `${Math.round(v)}%`
 const times = (v: number) => `${v.toFixed(2)}×`
-const mm = (v: number) => `${v.toFixed(2)} mm`
 
 export function PngImportDialog({
   file,
@@ -144,6 +123,7 @@ export function PngImportDialog({
 
   maskRef.current = mask
   const isLineArt = options?.importStyle === 'lineArt'
+  const defaultTone = useMemo(() => (imageData ? suggestTone(imageData) : null), [imageData])
   const isClassic = options?.lineArt.method === 'classic'
   const search = usePhotoPeople(imageData, isLineArt && !isClassic)
   const people = search.state === 'done' ? search.people : null
@@ -193,6 +173,14 @@ export function PngImportDialog({
           const savedMask = lineSrc?.mask
             ? await loadLineArtMaskAsync(lineSrc.mask).catch(() => undefined)
             : undefined
+          const size = lineArtMaskSize(data.width, data.height)
+          const loadedMask = savedMask ?? createEmptyLineArtMask(size.width, size.height)
+          // What was erased on the page becomes part of the mask, so it can be seen and undone here.
+          for (const { points, radius, isArea } of erasedOnPicture(editObject)) {
+            const at = points.map((p) => ({ x: p.x * loadedMask.width, y: p.y * loadedMask.height }))
+            if (isArea) wipeArea(loadedMask, at)
+            else at.forEach((p, i) => paintLineArtMask(loadedMask, at[Math.max(0, i - 1)], p, (radius * loadedMask.width) / 0.85, 'wipe'))
+          }
           if (cancelled) return
           setSuppressStrength(lineSrc?.maskSuppressStrength ?? 1)
           setSuppressEnabled(lineSrc?.suppressEnabled ?? true)
@@ -204,7 +192,7 @@ export function PngImportDialog({
               brightness: src.brightness,
             },
           )
-          start(data, importOptionsFromLineArt(editObject), savedMask)
+          start(data, importOptionsFromLineArt(editObject), loadedMask)
           return
         }
         if (!file) {
@@ -333,8 +321,7 @@ export function PngImportDialog({
     if (at.x < 0 || at.y < 0 || at.x > 1 || at.y > 1) return
     setIsPicking(true)
     try {
-      const { findThing } = await import('@/core/photo-parts')
-      const thing = await findThing(imageData, at)
+      const thing = await searchThing(imageData, at)
       keepShape(thing, maskRef.current != null && !maskChannelIsEmpty(maskRef.current.cut))
     } catch (failure) {
       console.warn('Could not find the thing that was clicked', failure)
@@ -405,7 +392,7 @@ export function PngImportDialog({
     setBrushRadiusMm((r) => Math.max(BRUSH_MIN_MM, Math.min(BRUSH_MAX_MM, r * factor)))
   }, [])
 
-  if (error || !options || !imageData) {
+  if (error || !options || !imageData || !defaultTone) {
     return (
       <DialogOverlay onClose={onCancel}>
         <div className="text-dialog">
@@ -430,30 +417,20 @@ export function PngImportDialog({
   const setDensity = (cols: number) =>
     patch(computeGridFromDensity(cols, imageData.width, imageData.height))
 
-  const setImportStyle = (style: ImportStyleId) => {
-    if (style === 'lineArt') {
-      patch({ importStyle: style })
-      return
-    }
-    patch({
-      importStyle: style,
-      style: defaultStyleForKind(style),
-      ...computeGridFromDensity(defaultDensity(style), imageData.width, imageData.height),
-    })
+  const setStyle = (id: LineArtStyleId) => {
+    // The first line finder can't be combined with anything.
+    const from = isLineArt && !isClassic ? options.lineArt : LINE_ART_START
+    patch({ importStyle: 'lineArt', lineArt: { ...from, ...styleSettings(id, from) } })
   }
 
   /** Back to the starting sliders. Painted areas stay; they have their own clear buttons. */
   const resetSettings = () => {
-    const tone = suggestTone(imageData)
+    const tone = defaultTone
     const { ditherEnabled, levels, invert, threshold, lineArt: lineArtDefaults } =
       defaultImportOptions(imageData.width, imageData.height, paperWidthMm, paperHeightMm)
-    patch({ ...tone, ditherEnabled, levels, invert, threshold, lineArt: isClassic ? lineArtDefaults : LINE_ART_START })
-    if (options.importStyle === 'lineArt') {
-      setBoost({ ...DEFAULT_LINE_ART_BOOST, ...tone })
-      setSuppressStrength(1)
-    } else {
-      setImportStyle(options.importStyle)
-    }
+    patch({ ...tone, ditherEnabled, levels, invert, threshold, lineArt: isClassic ? lineArtDefaults : { ...LINE_ART_START, ...styleSettings(currentStyle(options.lineArt), LINE_ART_START) } })
+    setBoost({ ...DEFAULT_LINE_ART_BOOST, ...tone })
+    setSuppressStrength(1)
   }
 
   const selectTool = (tool: PhotoTool | null) => {
@@ -494,6 +471,12 @@ export function PngImportDialog({
   const hasCut = mask != null && !maskChannelIsEmpty(mask.cut)
   const hasSuppress = mask != null && !maskChannelIsEmpty(mask.suppress)
 
+  const plotTime = estimate.seconds != null && (
+    <span className={`import-preview-estimate${busy || estimate.busy ? ' stale' : ''}`} title="Estimated plot time for this image">
+      Plot time {formatPlotDuration(estimate.seconds)}
+    </span>
+  )
+
   return (
     <DialogOverlay onClose={onCancel}>
       <form
@@ -503,7 +486,10 @@ export function PngImportDialog({
           handleImport()
         }}
       >
-        <h3>{isEdit ? 'Edit import' : 'Image to plot'}</h3>
+        <div className="png-import-header">
+          <h3>{isEdit ? 'Edit import' : 'Image to plot'}</h3>
+          {plotTime}
+        </div>
         <p className="text-dialog-pos">
           {isEdit ? 'Editing import' : (file?.name ?? 'Image')} · {imageData.width}×
           {imageData.height}px
@@ -523,16 +509,7 @@ export function PngImportDialog({
             onBrushScale={scaleBrush}
             onCrop={crop}
             onUncrop={uncropped ? undoCrop : undefined}
-            status={
-              estimate.seconds != null && (
-                <span
-                  className={`import-preview-estimate${busy || estimate.busy ? ' stale' : ''}`}
-                  title="Estimated plot time for this image"
-                >
-                  Plot time {formatPlotDuration(estimate.seconds)}
-                </span>
-              )
-            }
+            status={plotTime}
           >
             {isLineArt && (
               <div className="line-art-mask-toolbar-row">
@@ -578,10 +555,11 @@ export function PngImportDialog({
                 Style
                 <select
                   className="select-input"
-                  value={options.importStyle}
-                  onChange={(e) => setImportStyle(e.target.value as ImportStyleId)}
+                  value={isLineArt ? currentStyle(settings) : options.importStyle}
+                  onChange={(e) => setStyle(e.target.value as LineArtStyleId)}
                 >
-                  {importStyleOptions(isEdit ? options.importStyle : undefined).map((s) => (
+                  {!isLineArt && <option value={options.importStyle}>{OLD_STYLES[options.importStyle]}</option>}
+                  {LINE_ART_STYLES.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
                     </option>
@@ -623,21 +601,25 @@ export function PngImportDialog({
                   </div>
                   {hasBoost || maskTool === 'boost' ? (
                     <div className="png-import-options-grid">
-                      <SliderRow
-                        label="Fineness"
-                        min={0}
-                        max={MAX_DETAIL}
-                        step={1}
-                        value={boost.detail}
-                        onChange={(detail) => setBoost({ ...boost, detail })}
-                        format={percent}
-                      />
+                      {settings.lines && (
+                        <SliderRow
+                          label="Fineness"
+                          min={0}
+                          max={MAX_DETAIL}
+                          step={1}
+                          value={boost.detail}
+                          defaultValue={DEFAULT_LINE_ART_BOOST.detail}
+                          onChange={(detail) => setBoost({ ...boost, detail })}
+                          format={percent}
+                        />
+                      )}
                       <SliderRow
                         label="Amount"
                         min={0.25}
                         max={8}
                         step={0.25}
                         value={boost.sensitivity}
+                        defaultValue={DEFAULT_LINE_ART_BOOST.sensitivity}
                         onChange={(sensitivity) => setBoost({ ...boost, sensitivity })}
                         format={times}
                       />
@@ -698,6 +680,7 @@ export function PngImportDialog({
                       max={100}
                       step={5}
                       value={Math.round(suppressStrength * 100)}
+                      defaultValue={100}
                       onChange={(v) => setSuppressStrength(v / 100)}
                       format={percent}
                     />
@@ -721,8 +704,9 @@ export function PngImportDialog({
                   <LineArtOptions
                     settings={settings}
                     onSettings={patchLineArt}
-                    invert={options.invert}
-                    onInvert={(invert) => patch({ invert })}
+                    tone={{ contrast: options.contrast, brightness: options.brightness, invert: options.invert }}
+                    defaultTone={defaultTone}
+                    onTone={patch}
                     search={search.state}
                     faces={people?.faces.length ?? 0}
                     hasPeople={hasPeople}
@@ -740,37 +724,6 @@ export function PngImportDialog({
               </>
             ) : (
               <>
-                {options.importStyle === 'hatch' && (
-                  <div className="slider-label">
-                    <span>Direction</span>
-                    <div className="line-art-mask-toolbar-row" role="group" aria-label="Direction">
-                      {HATCH_DIRECTIONS.map(({ id, label }) => (
-                        <button
-                          key={id}
-                          type="button"
-                          aria-pressed={hatchDirection(options.style) === id}
-                          className={`line-art-mask-tool move${hatchDirection(options.style) === id ? ' active' : ''}`}
-                          onClick={() => patchStyle({ hatchAngle: id, hatchAngles: undefined })}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {options.importStyle === 'wave' && (
-                  <SliderRow
-                    label="Line spacing"
-                    min={0.8}
-                    max={6}
-                    step={0.1}
-                    value={options.style.lineSpacingMm ?? DEFAULT_WAVE_SPACING_MM}
-                    onChange={(lineSpacingMm) => patchStyle({ lineSpacingMm })}
-                    format={mm}
-                  />
-                )}
-
                 {options.importStyle === 'scribble' && (
                   <SliderRow
                     label="Scribble density"
@@ -786,14 +739,14 @@ export function PngImportDialog({
                 <SliderRow
                   label="Detail"
                   min={8}
-                  max={maxGridDensity(options.importStyle)}
+                  max={GRID_MAX}
                   step={1}
                   value={options.cols}
                   onChange={setDensity}
                   format={() => `${options.cols} × ${options.rows}`}
                 />
 
-                {options.importStyle !== 'wave' && (
+                {(
                   <label className="slider-label">
                     <input
                       type="checkbox"
@@ -803,7 +756,7 @@ export function PngImportDialog({
                     Dithering
                   </label>
                 )}
-                {options.importStyle !== 'wave' && !options.ditherEnabled && (
+                {!options.ditherEnabled && (
                   <SliderRow
                     label="Gray levels"
                     min={2}

@@ -7,6 +7,8 @@ import type { CanvasTheme } from '@/theme'
 import type { DimensionEdit, DraftShape } from '@/store/editor-store'
 
 type Props = {
+  /** How near the first corner closes a shape. */
+  closeMm: number
   draft?: DraftShape | null
   dimensionEdit?: DimensionEdit | null
 }
@@ -128,6 +130,23 @@ function renderRectangle(
   )
 }
 
+/** Shows that the first corner can be hit to close the shape, as large as the area that does. */
+function CloseTarget({ at, cursor, radius, theme }: Readonly<{ at: Point; cursor: Point; radius: number; theme: CanvasTheme }>) {
+  const isHit = cursor.x === at.x && cursor.y === at.y
+  return (
+    <Circle
+      x={at.x}
+      y={at.y}
+      radius={radius}
+      fill={theme.accent}
+      stroke={theme.accent}
+      strokeWidth={PEN_VISUAL_WIDTH}
+      opacity={isHit ? 0.45 : 0.18}
+      listening={false}
+    />
+  )
+}
+
 function renderPolygon(points: Point[], cursor: Point, theme: CanvasTheme) {
   const segs: number[] = []
   for (const p of points) segs.push(p.x, p.y)
@@ -200,7 +219,7 @@ function renderPolylinePath(points: Point[], cursor: Point, theme: CanvasTheme) 
   )
 }
 
-export function DraftShapePreview({ draft, dimensionEdit }: Props) {
+export function DraftShapePreview({ draft, dimensionEdit, closeMm }: Props) {
   const { canvasTheme } = useColorScheme()
 
   if (dimensionEdit) {
@@ -223,6 +242,33 @@ export function DraftShapePreview({ draft, dimensionEdit }: Props) {
       return renderCircle(draft.center, draft.radius, false, canvasTheme)
     case 'rectangle':
       return renderRectangle(draft.corner1, draft.corner2, false, canvasTheme)
+    case 'eraser': {
+      if (draft.shape === 'box') {
+        const box = normalizeRectangle(draft.points[0], draft.points[draft.points.length - 1])
+        return (
+          <Rect
+            {...box}
+            fill={canvasTheme.paper}
+            stroke={canvasTheme.accent}
+            strokeWidth={1.5}
+            strokeScaleEnabled={false}
+            listening={false}
+          />
+        )
+      }
+      // Paper over the lines, until they are really gone. A tap is a line without a length.
+      const points = draft.points.length > 1 ? draft.points : [draft.points[0], draft.points[0]]
+      return (
+        <KonvaLine
+          stroke={canvasTheme.paper}
+          strokeWidth={draft.radius * 2}
+          listening={false}
+          points={points.flatMap((p) => [p.x, p.y])}
+          lineCap="round"
+          lineJoin="round"
+        />
+      )
+    }
     case 'freehand':
       return (
         <KonvaLine
@@ -235,8 +281,14 @@ export function DraftShapePreview({ draft, dimensionEdit }: Props) {
         />
       )
     case 'polylinePath':
-      return renderPolylinePath(draft.points, draft.cursor, canvasTheme)
     case 'polygon':
-      return renderPolygon(draft.points, draft.cursor, canvasTheme)
+      return (
+        <>
+          {draft.points.length >= 3 && <CloseTarget at={draft.points[0]} cursor={draft.cursor} radius={closeMm} theme={canvasTheme} />}
+          {draft.type === 'polygon'
+            ? renderPolygon(draft.points, draft.cursor, canvasTheme)
+            : renderPolylinePath(draft.points, draft.cursor, canvasTheme)}
+        </>
+      )
   }
 }

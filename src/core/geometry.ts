@@ -1,6 +1,6 @@
 import type { CanvasSizeId, PageRotation } from './canvas-sizes'
 import { getCanvasSize } from './canvas-sizes'
-import type { Drawable, Point, Rectangle, TextObject, LineArt } from './scene-model'
+import type { Drawable, Point, Rectangle, TextObject, LineArt, PixelGrid } from './scene-model'
 
 export type Bounds = { minX: number; minY: number; maxX: number; maxY: number }
 
@@ -305,6 +305,14 @@ export function applyRotationDelta(
           const world = path.map((p) => ({ x: p.x + object.x, y: p.y + object.y }))
           return transformPoints(world, pivot, deltaDeg, 1, 1).map((p) => ({ x: p.x - x, y: p.y - y }))
         }),
+        ...(object.erased
+          ? {
+              erased: object.erased.map((stroke) => {
+                const world = stroke.points.map((p) => ({ x: p.x + object.x, y: p.y + object.y }))
+                return { ...stroke, points: transformPoints(world, pivot, deltaDeg, 1, 1).map((p) => ({ x: p.x - x, y: p.y - y })) }
+              }),
+            }
+          : {}),
       }
     }
     default:
@@ -365,32 +373,6 @@ export function transformSceneForPageRotation(
     const rotated = { ...obj, ...applyRotationDelta(obj, oldCenter, deltaDeg) } as Drawable
     return translateObject(rotated, tx, ty)
   })
-}
-
-/** Point that stays fixed when resizing via a Konva Transformer anchor. */
-export function getResizeFixedPoint(bounds: Bounds, anchor: string): Point {
-  const cx = (bounds.minX + bounds.maxX) / 2
-  const cy = (bounds.minY + bounds.maxY) / 2
-  switch (anchor) {
-    case 'top-left':
-      return { x: bounds.maxX, y: bounds.maxY }
-    case 'top-right':
-      return { x: bounds.minX, y: bounds.maxY }
-    case 'bottom-left':
-      return { x: bounds.maxX, y: bounds.minY }
-    case 'bottom-right':
-      return { x: bounds.minX, y: bounds.minY }
-    case 'middle-left':
-      return { x: bounds.maxX, y: cy }
-    case 'middle-right':
-      return { x: bounds.minX, y: cy }
-    case 'top-center':
-      return { x: cx, y: bounds.maxY }
-    case 'bottom-center':
-      return { x: cx, y: bounds.minY }
-    default:
-      return { x: cx, y: cy }
-  }
 }
 
 export function getObjectBounds(object: Drawable): Bounds | null {
@@ -538,6 +520,14 @@ export function transformPoints(
   })
 }
 
+/** How a picture is turned and mirrored after a transform that may flip it. */
+function turnedPicture(art: PixelGrid | LineArt, rotationDeg: number, scaleX: number, scaleY: number): Pick<LineArt, 'turnedDeg' | 'isMirrored'> {
+  const isFlip = scaleX * scaleY < 0
+  // Upside down is the same as mirrored and turned halfway.
+  const turned = rotationDeg + (scaleY < 0 ? 180 : 0) + (isFlip ? -1 : 1) * (art.turnedDeg ?? 0)
+  return { turnedDeg: normalizeDegrees(turned), isMirrored: isFlip !== (art.isMirrored ?? false) }
+}
+
 export function transformObject(
   object: Drawable,
   center: Point,
@@ -558,7 +548,7 @@ export function transformObject(
       }
     case 'circle': {
       const uniform = (Math.abs(scaleX) + Math.abs(scaleY)) / 2
-      const [centerPt] = transformPoints([object.center], center, rotationDeg, 1, 1)
+      const [centerPt] = transformPoints([object.center], center, rotationDeg, scaleX, scaleY)
       return { ...object, center: centerPt, radius: object.radius * uniform }
     }
     case 'rectangle': {
@@ -599,15 +589,13 @@ export function transformObject(
     }
     case 'pixelGrid': {
       const uniform = (Math.abs(scaleX) + Math.abs(scaleY)) / 2
-      // Placed by the corner of the box you see, which isn't the grid's own corner once it's turned.
-      const box = getObjectBounds(object)!
-      const [corner] = transformPoints([{ x: box.minX, y: box.minY }], center, rotationDeg, scaleX, scaleY)
-      const middleX = corner.x + ((box.maxX - box.minX) * uniform) / 2
-      const middleY = corner.y + ((box.maxY - box.minY) * uniform) / 2
+      const middle = { x: object.x + (object.cols * object.cellWidthMm) / 2, y: object.y + (object.rows * object.cellHeightMm) / 2 }
+      const [moved] = transformPoints([middle], center, rotationDeg, scaleX, scaleY)
       return {
         ...object,
-        x: middleX - (object.cols * object.cellWidthMm * uniform) / 2,
-        y: middleY - (object.rows * object.cellHeightMm * uniform) / 2,
+        ...turnedPicture(object, rotationDeg, scaleX, scaleY),
+        x: moved.x - (object.cols * object.cellWidthMm * uniform) / 2,
+        y: moved.y - (object.rows * object.cellHeightMm * uniform) / 2,
         cellWidthMm: object.cellWidthMm * uniform,
         cellHeightMm: object.cellHeightMm * uniform,
       }
@@ -631,6 +619,7 @@ export function transformObject(
       const lineArtUniform = (Math.abs(scaleX) + Math.abs(scaleY)) / 2
       return {
         ...object,
+        ...turnedPicture(object, rotationDeg, scaleX, scaleY),
         x: minX,
         y: minY,
         widthMm: Math.max(0.1, maxX - minX),
@@ -641,6 +630,15 @@ export function transformObject(
         paths: newPaths.map((path) =>
           path.map((p) => ({ x: p.x - minX, y: p.y - minY })),
         ),
+        ...(object.erased
+          ? {
+              erased: object.erased.map((stroke) => ({
+                ...stroke,
+                radius: stroke.radius * lineArtUniform,
+                points: transformPoints(stroke.points.map((p) => ({ x: p.x + object.x, y: p.y + object.y })), center, rotationDeg, scaleX, scaleY).map((p) => ({ x: p.x - minX, y: p.y - minY })),
+              })),
+            }
+          : {}),
         // simplify/minLineLength are absolute-mm tolerances tuned for the object's
         // size at extraction time — rescale them so re-editing after a resize
         // doesn't re-run extraction with wildly mismatched tolerances.
@@ -652,6 +650,7 @@ export function transformObject(
                 simplify: object.source.settings.simplify * lineArtUniform,
                 minLineLength: object.source.settings.minLineLength * lineArtUniform,
                 // Not there yet in older drawings.
+                ...(object.source.settings.toneSpacing != null ? { toneSpacing: object.source.settings.toneSpacing * lineArtUniform } : {}),
                 ...(object.source.settings.cleanUp != null ? { cleanUp: object.source.settings.cleanUp * lineArtUniform } : {}),
               },
             }

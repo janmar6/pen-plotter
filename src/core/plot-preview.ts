@@ -10,7 +10,7 @@ import { drawableToTaggedPolylines, type PlotPolylineRole } from './normalize-pa
 import type { PlotCompileOptions } from './plot-pipeline'
 import type { MachineProfile, PlotMove, PlotPlacement, PlotPolyline } from './plot-model'
 import { planStrokes } from './stroke-planner'
-import type { Drawable, Scene } from './scene-model'
+import type { Drawable, Scene, Point } from './scene-model'
 import { PATTERNS } from './generative-patterns'
 import type { FillPatternId } from './fill-patterns'
 import { STRUCTURES } from './structures/kinds'
@@ -187,6 +187,25 @@ function groupTaggedByRole(
   return groups
 }
 
+/** Less than this over the edge is rounding, not a mistake. */
+const OFF_PAPER_MM = 0.1
+
+/** Says how far the drawing leaves the paper, or nothing when it fits. */
+function offPaperWarning(lines: Point[][], paper: { widthMm: number; heightMm: number }): string | null {
+  const over = { left: 0, top: 0, right: 0, bottom: 0 }
+  for (const points of lines) {
+    for (const { x, y } of points) {
+      over.left = Math.max(over.left, -x)
+      over.top = Math.max(over.top, -y)
+      over.right = Math.max(over.right, x - paper.widthMm)
+      over.bottom = Math.max(over.bottom, y - paper.heightMm)
+    }
+  }
+  const sides = Object.entries(over).filter(([, mm]) => mm > OFF_PAPER_MM)
+  if (sides.length === 0) return null
+  return `Drawing goes off the paper (${sides.map(([side, mm]) => `${mm.toFixed(1)} mm past the ${side} edge`).join(', ')}).`
+}
+
 export function compileSceneToPreviewPlan(
   scene: Scene,
   canvasSize: CanvasSizeId,
@@ -212,6 +231,7 @@ export function compileSceneToPreviewPlan(
 
   const layerDrafts: PlotPreviewLayer[] = []
   const layerMoves = new Map<string, PlotMove[]>()
+  const drawnLines: Point[][] = []
 
   const paperCornersNozzle = [
     { x: 0, y: 0 },
@@ -229,6 +249,7 @@ export function compileSceneToPreviewPlan(
   for (const object of scene.objects) {
     const tagged = drawableToTaggedPolylines(object)
     if (tagged.length === 0) continue
+    for (const { points } of tagged) drawnLines.push(points)
 
     // Patterns are more fun to watch when they grow line by line, so travel isn't shortened.
     // Handwriting is written letter by letter, the way a person would.
@@ -330,6 +351,9 @@ export function compileSceneToPreviewPlan(
           { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
         )
       : { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+
+  const offPaper = offPaperWarning(drawnLines, paper)
+  if (offPaper) warnings.push(offPaper)
 
   if (allMoves.length > 0) {
     const { minX, minY, maxX, maxY } = bounds

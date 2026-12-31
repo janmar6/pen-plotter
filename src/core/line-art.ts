@@ -1,5 +1,5 @@
 import type { LineArtMaskData } from './line-art-mask'
-import { sampleLineArtMask } from './line-art-mask'
+import { sampleLineArtMask, wipeLines } from './line-art-mask'
 import {
   buildGrayscale,
   clamp01,
@@ -80,10 +80,14 @@ export const DEFAULT_LINE_ART_SETTINGS: LineArtSettings = {
   cleanUp: 3,
   skin: 1,
   faceDetail: 0.5,
-  faceFeatures: 'auto',
   outline: false,
   partLines: false,
   shading: 0,
+  lines: true,
+  tone: 'none',
+  toneSpacing: 2,
+  toneDirection: 'cross',
+  toneDetail: 160,
 }
 
 export const DEFAULT_LINE_ART_BOOST: LineArtBoost = {
@@ -519,7 +523,7 @@ export function processLineArt(
   const { widthMm, heightMm, originX, originY, contrast, brightness, invert } = input
   const settings = normalizeLineArtSettings(input.settings)
   if (settings.method === 'flow') {
-    return { type: 'lineArt', x: originX, y: originY, widthMm, heightMm, paths: traceFlow(imageData, { ...input, settings }) }
+    return { type: 'lineArt', x: originX, y: originY, widthMm, heightMm, paths: wipeLines(traceFlow(imageData, { ...input, settings }), input.mask, widthMm, heightMm) }
   }
   const boost = { ...DEFAULT_LINE_ART_BOOST, ...input.boost }
   const usesBoost =
@@ -598,7 +602,7 @@ export function processLineArt(
     y: originY,
     widthMm,
     heightMm,
-    paths,
+    paths: wipeLines(paths, input.mask, widthMm, heightMm),
   }
 }
 

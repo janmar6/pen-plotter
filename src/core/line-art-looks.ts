@@ -1,5 +1,6 @@
 import { DEFAULT_LINE_ART_SETTINGS } from './line-art'
 import type { LineArtSettings } from './scene-model'
+import { DEFAULT_WAVE_SPACING_MM, hatchPitch } from './tone-lines'
 
 /** What a new photo starts with. */
 export const LINE_ART_START: LineArtSettings = { ...DEFAULT_LINE_ART_SETTINGS, method: 'flow' }
@@ -33,6 +34,32 @@ export const LINE_ART_LOOKS: LineArtLook[] = [
     settings: { sigma: 0.5, threshold: 0.007, calm: 0.35, cleanUp: 2, minLineLength: 0.8, partLines: false },
   },
 ]
+
+/** What to draw: the photo's lines, tone made of lines, or both. */
+export const LINE_ART_STYLES = [
+  { id: 'lines', label: 'Line art', lines: true, tone: 'none' },
+  { id: 'wave', label: 'Wavy lines', lines: false, tone: 'wave' },
+  { id: 'hatch', label: 'Hatch lines', lines: false, tone: 'hatch' },
+  { id: 'lines-wave', label: 'Line art + wavy lines', lines: true, tone: 'wave' },
+  { id: 'lines-hatch', label: 'Line art + hatch lines', lines: true, tone: 'hatch' },
+] as const
+
+export type LineArtStyleId = (typeof LINE_ART_STYLES)[number]['id']
+
+export function currentStyle({ lines, tone }: LineArtSettings): LineArtStyleId {
+  return LINE_ART_STYLES.find((s) => s.lines === lines && s.tone === tone)?.id ?? 'lines'
+}
+
+/** Under other lines the tone is spread out more, so those still stand out. */
+export function defaultToneSpacing(tone: LineArtSettings['tone'], direction: LineArtSettings['toneDirection'], hasLines: boolean): number {
+  if (tone === 'hatch') return hasLines ? 1 : hatchPitch(direction)
+  return hasLines ? 3 : DEFAULT_WAVE_SPACING_MM
+}
+
+export function styleSettings(id: LineArtStyleId, settings: LineArtSettings): Partial<LineArtSettings> {
+  const { lines, tone } = LINE_ART_STYLES.find((s) => s.id === id)!
+  return { lines, tone, toneSpacing: defaultToneSpacing(tone, settings.toneDirection, lines) }
+}
 
 /** Ticking these doesn't make it another look. */
 const EXTRAS = ['outline', 'partLines']

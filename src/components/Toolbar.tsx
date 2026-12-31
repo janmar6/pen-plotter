@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { MOD_KEY, shortcutLabel } from '@/core/shortcut-label'
+import { ALT_KEY, MOD_KEY, shortcutLabel } from '@/core/shortcut-label'
 import {
   DEFAULT_CIRCLE_SIZE_MM,
   DEFAULT_DOT_SIZE_MM,
@@ -8,6 +8,7 @@ import {
   isRandomFill,
   isSashiko,
 } from '@/core/fill-patterns'
+import { DEFAULT_ERASER_MM, MAX_ERASER_MM, MIN_ERASER_MM } from '@/core/eraser'
 import { loadHandwritingFont } from '@/core/handwriting-font'
 import { HERSHEY_FONTS } from '@/fonts/hershey'
 import {
@@ -15,6 +16,7 @@ import {
   MIN_FONT_SIZE_MM,
   DEFAULT_MESSINESS,
   defaultLineSpacing,
+  type EraserShape,
   type TextObject,
   type Tool,
 } from '@/core/scene-model'
@@ -24,6 +26,9 @@ import { useCoarsePointer } from '@/hooks/useMedia'
 import { usePlotPlayback } from '@/hooks/usePlotPlayback'
 import {
   rotateSelection,
+  setEraserMm,
+  setEraserShape,
+  selectObject,
   setFillPattern,
   setFontSize,
   setHideOutline,
@@ -58,7 +63,14 @@ const TOOLS: { id: Tool; label: string; icon: string }[] = [
   { id: 'rectangle', label: 'Rect', icon: '▭' },
   { id: 'polygon', label: 'Polygon', icon: '⬡' },
   { id: 'freehand', label: 'Freehand', icon: '✎' },
+  { id: 'eraser', label: 'Eraser', icon: '▱' },
   { id: 'text', label: 'Text', icon: 'T' },
+]
+
+const ERASER_SHAPES: { id: EraserShape; label: string }[] = [
+  { id: 'free', label: 'Free' },
+  { id: 'line', label: 'Line' },
+  { id: 'box', label: 'Box' },
 ]
 
 const FILL_PATTERNS: { id: FillPatternId; label: string }[] = [
@@ -128,6 +140,8 @@ export function Toolbar({
     patternOffsetY,
     hideOutline,
     isStitched,
+    eraserMm,
+    eraserShape,
     selectedIds,
     scene,
   } = useEditorStore()
@@ -154,12 +168,12 @@ export function Toolbar({
   const click = isCoarse ? 'Tap' : 'Click'
   // Only narrow screens show one part at a time; on others the tabs are hidden.
   const [part, setPart] = useState<ToolbarPart | null>('draw')
-  const hasOptions = tool === 'text' || !!selectedText || showFillControls
+  const hasOptions = tool === 'eraser' || tool === 'text' || !!selectedText || showFillControls
   const shownPart = part === 'options' && !hasOptions ? 'draw' : part
   const partTabs: { id: ToolbarPart; label: string; disabled?: boolean }[] = [
     { id: 'draw', label: 'Draw' },
     { id: 'create', label: 'Create' },
-    { id: 'options', label: tool === 'text' || selectedText ? 'Text' : 'Fill', disabled: !hasOptions },
+    { id: 'options', label: tool === 'eraser' ? 'Eraser' : tool === 'text' || selectedText ? 'Text' : 'Fill', disabled: !hasOptions },
   ]
 
   return (
@@ -191,7 +205,10 @@ export function Toolbar({
           </div>
 
           </div>
-          <div className="toolbar-part part-create">
+          <div className="toolbar-part part-create" onClick={(e) => {
+            // The page gets its room back once something was picked.
+            if ((e.target as HTMLElement).closest('button')) setPart('draw')
+          }}>
           <h2 className="tool-group-title">Create</h2>
           <div className="tool-grid tool-grid-wide">
             <button
@@ -285,8 +302,38 @@ export function Toolbar({
         </section>
       )}
 
+      {!previewOpen && tool === 'eraser' && (
+        <section className="toolbar-section toolbar-group-section toolbar-part part-options">
+          <h2>Eraser</h2>
+          <div className="look-picker eraser-shapes" role="group" aria-label="Eraser shape">
+            {ERASER_SHAPES.map(({ id, label }) => (
+              <button key={id} type="button" className={`png-compare-toggle${eraserShape === id ? ' active' : ''}`} aria-pressed={eraserShape === id} onClick={() => setEraserShape(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {eraserShape !== 'box' && (
+            <SliderRow label="Size" min={MIN_ERASER_MM} max={MAX_ERASER_MM} step={0.5} value={eraserMm} defaultValue={DEFAULT_ERASER_MM} onChange={setEraserMm} format={(v) => `${Math.round(v * 10) / 10} mm`} />
+          )}
+          <p className="hint eraser-target">
+            {selectedIds.length > 0 ? 'Erases only what is selected.' : 'Erases everything it touches. Select something first to erase only from that.'}
+          </p>
+          {selectedIds.length > 0 && (
+            <button type="button" className="action-btn eraser-all" onClick={() => selectObject(null)}>
+              Erase from everything
+            </button>
+          )}
+          {!isCoarse && eraserShape !== 'box' && (
+            <p className="hint">
+              {ALT_KEY} + scroll changes the size.{eraserShape === 'free' ? ' Hold Shift for a straight line.' : ` Hold ${MOD_KEY} to snap the angle.`}
+            </p>
+          )}
+          <p className="hint">Text and filled shapes turn into plain lines where you erase.</p>
+        </section>
+      )}
+
       {!previewOpen && (
-        (tool === 'text' || selectedText) && (
+        tool !== 'eraser' && (tool === 'text' || selectedText) && (
           <section className="toolbar-section toolbar-group-section toolbar-part part-options">
             <h2>Text</h2>
             <div className="toolbar-fields">
@@ -390,7 +437,7 @@ export function Toolbar({
       )}
 
       {!previewOpen && (
-      showFillControls && (
+      tool !== 'eraser' && showFillControls && (
         <section className="toolbar-section toolbar-group-section toolbar-part part-options">
           <div className="fill-pattern-header">
             <h2>Fill pattern</h2>

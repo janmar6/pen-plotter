@@ -279,3 +279,37 @@ export function scaleImageDataToProc(
   const both = resizeAxis(horizontal, height, h, w, w, 1, w, 1)
   return { data: Uint8ClampedArray.from(both), width: w, height: h }
 }
+
+/** Sample luminance composited on white — transparent pixels read as white (no ink). */
+export function sampleCompositedLuminance(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  cols: number,
+  rows: number,
+): Float32Array {
+  const out = new Float32Array(cols * rows)
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const x0 = Math.floor((col * width) / cols)
+      const x1 = Math.max(x0 + 1, Math.floor(((col + 1) * width) / cols))
+      const y0 = Math.floor((row * height) / rows)
+      const y1 = Math.max(y0 + 1, Math.floor(((row + 1) * height) / rows))
+      let sum = 0
+      let count = 0
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * width + x) * 4
+          const alpha = data[i + 3] / 255
+          const r = data[i] * alpha + 255 * (1 - alpha)
+          const g = data[i + 1] * alpha + 255 * (1 - alpha)
+          const b = data[i + 2] * alpha + 255 * (1 - alpha)
+          sum += 0.299 * r + 0.587 * g + 0.114 * b
+          count++
+        }
+      }
+      out[row * cols + col] = count > 0 ? sum / count : 255
+    }
+  }
+  return out
+}

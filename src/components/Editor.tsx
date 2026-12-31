@@ -1,3 +1,4 @@
+import { eraseFrom } from '@/core/eraser'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getPaperDimensions } from '@/core/canvas-sizes'
 import {
@@ -10,7 +11,7 @@ import {
 } from '@/core/clipboard-image'
 import { isFileDrag, loadProjectFromFile, pickDroppedFile } from '@/core/file-drop'
 import { HANDWRITING_LINE_SPACING, type Drawable, type LineArt, type PixelGrid, type Point } from '@/core/scene-model'
-import { applyRotationDelta, uprightLineArt } from '@/core/geometry'
+import { applyRotationDelta, transformObject, uprightLineArt } from '@/core/geometry'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { useCoarsePointer } from '@/hooks/useMedia'
 import { isTextEntryTarget } from '@/hooks/useKeyboardShortcuts'
@@ -30,7 +31,7 @@ import {
   setLineSpacing,
   setTextFont,
   setTool,
-  updateObject,
+  replaceObject,
   updateTextContent,
 } from '@/store/editor-store'
 import { ESTONIAN_MONTHS, generateNotebookPage } from '@/core/notebook-generator'
@@ -275,16 +276,26 @@ export function Editor() {
     updateTextContent(id, content)
   }, [])
 
-  /** The dialogs show turned images and artwork upright, so the result is turned back the way it was. */
+  /** The dialogs show turned and mirrored artwork upright, so the result is put back the way it was. */
   const replaceArt = useCallback((id: string, art: PngImportPayload['object']) => {
-    const edited = { ...art, turnedDeg: undefined, ...(art.type === 'lineArt' ? { uprightMm: undefined } : {}) } as Drawable
     const before = getState().scene.objects.find((o) => o.id === id)
-    const turn = before?.type === 'pixelGrid' || before?.type === 'lineArt' ? (before.turnedDeg ?? 0) : 0
+    if (!before) return
+    const { turnedDeg = 0, isMirrored = false } = before.type === 'pixelGrid' || before.type === 'lineArt' ? before : {}
     const pivot = {
       x: art.x + ('cols' in art ? art.cols * art.cellWidthMm : art.widthMm) / 2,
       y: art.y + ('rows' in art ? art.rows * art.cellHeightMm : art.heightMm) / 2,
     }
-    updateObject(id, turn ? ({ ...edited, ...applyRotationDelta(edited, pivot, turn) } as Drawable) : edited)
+    let edited: Drawable = { ...art, id, stroke: before.stroke }
+    if (isMirrored) edited = transformObject(edited, pivot, 0, -1, 1)
+    if (turnedDeg) edited = { ...edited, ...applyRotationDelta(edited, pivot, turnedDeg) } as Drawable
+    // A photo has it in its mask by now; patterns and structures are rubbed out again.
+    if (before.type === 'lineArt' && before.erased && !before.source) {
+      for (const erased of before.erased) {
+        const stroke = { ...erased, points: erased.points.map((p) => ({ x: p.x + before.x, y: p.y + before.y })) }
+        edited = eraseFrom(edited, stroke, () => id)[0] ?? edited
+      }
+    }
+    replaceObject(id, edited)
   }, [])
 
   const handlePngImport = useCallback(

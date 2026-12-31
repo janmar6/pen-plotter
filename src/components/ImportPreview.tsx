@@ -53,7 +53,7 @@ type Props = {
   onCrop: (part: ImagePart) => void
   /** Set while cropped. */
   onUncrop?: () => void
-  /** Shown beside the zoom controls, e.g. the plot time. */
+  /** Shown at the top right when whatever is above the preview is out of view, e.g. the plot time. */
   status?: ReactNode
   children?: ReactNode
 }
@@ -268,6 +268,7 @@ export function ImportPreview({
 
   return (
     <div className={`import-preview${fullscreen ? ' fullscreen' : ''}`}>
+      {fullscreen && <div className="import-preview-status">{status}</div>}
       <div className="import-preview-controls">
         <div className="view-picker" role="group" aria-label="View">
           {VIEWS.map(({ id, label, title }) => (
@@ -292,7 +293,6 @@ export function ImportPreview({
             {showMask ? 'Hide mask' : 'Show mask'}
           </button>
         )}
-        {status}
         <span className="import-preview-spacer" />
         <button
           type="button"

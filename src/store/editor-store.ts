@@ -16,10 +16,13 @@ import {
   transformSceneForPageRotation,
   translateObject,
 } from '@/core/geometry'
+import { DEFAULT_ERASER_MM, eraseFrom, MAX_ERASER_MM, MIN_ERASER_MM } from '@/core/eraser'
 import type { FillPatternId, FillStyle } from '@/core/fill-patterns'
 import { DEFAULT_CIRCLE_SIZE_MM, DEFAULT_DOT_SIZE_MM, DEFAULT_PATTERN_SIZE_MM, isRandomFill, isSashiko } from '@/core/fill-patterns'
 import { normalizeSceneLayerOrder } from '@/core/plot-preview'
-import type { Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool, TextObject } from '@/core/scene-model'
+import type {
+  EraserShape,
+  EraserStroke, Drawable, FillableDrawable, NewDrawable, Point, Scene, Tool, TextObject } from '@/core/scene-model'
 import {
   DEFAULT_FAT_TEXT,
   DEFAULT_FONT_FAMILY,
@@ -36,6 +39,8 @@ export type DraftShape =
   | { type: 'circle'; center: Point; radius: number }
   | { type: 'rectangle'; corner1: Point; corner2: Point }
   | { type: 'freehand'; points: Point[] }
+  /** `straightFrom`: how many points there were when Shift was pressed, for a straight line from there. */
+  | { type: 'eraser'; shape: EraserShape; points: Point[]; radius: number; straightFrom?: number }
   | { type: 'polylinePath'; points: Point[]; cursor: Point }
   | { type: 'polygon'; points: Point[]; cursor: Point }
 
@@ -72,6 +77,9 @@ export type EditorState = {
   gridSnapEnabled: boolean
   gridSizeMm: number
   labyrinthSeed: number
+  /** How wide the eraser is. */
+  eraserMm: number
+  eraserShape: EraserShape
   canvasSize: CanvasSizeId
   pageRotation: PageRotation
   selectedIds: string[]
@@ -105,6 +113,8 @@ let state: EditorState = {
   gridSnapEnabled: false,
   gridSizeMm: DEFAULT_GRID_SIZE_MM,
   labyrinthSeed: (Math.random() * 0xffffffff) >>> 0,
+  eraserMm: DEFAULT_ERASER_MM,
+  eraserShape: 'free',
   canvasSize: DEFAULT_CANVAS_SIZE,
   pageRotation: 0,
   selectedIds: [],
@@ -213,7 +223,9 @@ export function getState(): EditorState {
 }
 
 export function setTool(tool: Tool) {
-  state = { ...state, tool, selectedIds: [], draft: null, dimensionEdit: null }
+  // The eraser works on what is selected, and hands it back afterwards.
+  const isKept = tool === 'eraser' || (state.tool === 'eraser' && tool === 'select')
+  state = { ...state, tool, selectedIds: isKept ? state.selectedIds : [], draft: null, dimensionEdit: null }
   notify()
 }
 
@@ -745,6 +757,42 @@ export function addObjects(objects: (NewDrawable & { stroke?: Drawable['stroke']
   return ids
 }
 
+/** Puts another object, maybe of another kind, in the place of the one with this id. */
+export function replaceObject(id: string, object: Drawable) {
+  commit(() => {
+    state = { ...state, scene: { objects: state.scene.objects.map((obj) => (obj.id === id ? object : obj)) } }
+  })
+}
+
+export function setEraserMm(eraserMm: number) {
+  state = { ...state, eraserMm: Math.max(MIN_ERASER_MM, Math.min(MAX_ERASER_MM, eraserMm)) }
+  notify()
+}
+
+export function setEraserShape(eraserShape: EraserShape) {
+  state = { ...state, eraserShape, draft: null }
+  notify()
+}
+
+/** Rubs out what lies under the stroke, as one undo step. Only from the selection, if there is one. */
+export function eraseAlong(stroke: EraserStroke) {
+  const selected = new Set(state.selectedIds)
+  const selectedIds: string[] = []
+  const objects = state.scene.objects.flatMap((object) => {
+    const isSelected = selected.has(object.id)
+    if (selected.size > 0 && !isSelected) return [object]
+    const left = eraseFrom(object, stroke, uuid)
+    if (isSelected) selectedIds.push(...left.map((piece) => piece.id))
+    return left
+  })
+  if (objects.length === state.scene.objects.length && objects.every((object, i) => object === state.scene.objects[i])) return
+  // So undo brings this selection back, and the next stroke doesn't suddenly hit everything.
+  if (history[historyIndex]) history[historyIndex].selectedIds = [...state.selectedIds]
+  commit(() => {
+    state = { ...state, scene: { ...state.scene, objects }, selectedIds }
+  })
+}
+
 export function updateObject(id: string, updates: Partial<Drawable>) {
   commit(() => {
     state = {
@@ -843,19 +891,15 @@ export function applyTranslateFromSnapshot(snapshot: Drawable[], dx: number, dy:
   notify()
 }
 
-export function applyTransformSelection(
-  center: Point,
-  rotationDeg: number,
-  scaleX: number,
-  scaleY: number,
-) {
+/** Scales the selection around the page's corner, then turns it, then moves it by `offset`. */
+export function applyTransformSelection(offset: Point, rotationDeg: number, scaleX: number, scaleY: number) {
   if (rotationDeg === 0 && scaleX === 1 && scaleY === 1) return
   const selected = new Set(state.selectedIds)
   state = {
     ...state,
     scene: {
       objects: state.scene.objects.map((obj) =>
-        selected.has(obj.id) ? transformObject(obj, center, rotationDeg, scaleX, scaleY) : obj,
+        selected.has(obj.id) ? translateObject(transformObject(obj, { x: 0, y: 0 }, rotationDeg, scaleX, scaleY), offset.x, offset.y) : obj,
       ),
     },
   }

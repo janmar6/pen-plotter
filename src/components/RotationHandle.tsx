@@ -10,7 +10,7 @@ import {
 } from '@/core/geometry'
 import type { Drawable } from '@/core/scene-model'
 import { beginGesture, endGesture, updateObjectLive } from '@/store/editor-store'
-import { mmToScreen, screenToMm } from './canvas-utils'
+import { mmToScreen, PINCH_EVENT, screenToMm } from './canvas-utils'
 
 type Props = {
   object: Drawable
@@ -59,6 +59,7 @@ export function RotationHandle({ object, zoom, pan, containerRect }: Props) {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
         window.removeEventListener('pointercancel', onUp)
+        window.removeEventListener(PINCH_EVENT, onUp)
         snapshot.current = null
         endGesture()
       }
@@ -66,6 +67,7 @@ export function RotationHandle({ object, zoom, pan, containerRect }: Props) {
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
       window.addEventListener('pointercancel', onUp)
+      window.addEventListener(PINCH_EVENT, onUp)
     },
     [object, containerRect, pan, zoom],
   )

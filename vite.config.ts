@@ -14,6 +14,8 @@ export default defineConfig(({ command }) => ({
   },
   // Only loaded when a photo is opened; finding it that late would reload the page.
   optimizeDeps: { include: ['@mediapipe/tasks-vision'] },
+  // The photo worker loads its library when it is needed, which the older format can't do.
+  worker: { format: 'es' },
   server: {
     host: true,
     port: 5173,

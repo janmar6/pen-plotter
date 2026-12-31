@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PhotoPeople } from '@/core/photo-parts'
+import { searchPeople } from '@/core/photo-search'
 
 export type PeopleSearch = { state: 'off' | 'looking' | 'failed' } | { state: 'done'; people: PhotoPeople }
 
@@ -11,11 +12,7 @@ export function usePhotoPeople(imageData: ImageData | null, isWanted: boolean): 
   useEffect(() => {
     if (!imageData || !isWanted || isKnown) return
     let isCurrent = true
-    const search = async () => {
-      const { findFaces, findPeople } = await import('@/core/photo-parts')
-      return findPeople(imageData, await findFaces(imageData))
-    }
-    search().then(
+    searchPeople(imageData).then(
       (people) => isCurrent && setResult({ image: imageData, search: { state: 'done', people } }),
       (error) => {
         console.warn('Could not look for people in the photo', error)

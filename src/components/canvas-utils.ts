@@ -1,5 +1,10 @@
 export const PIXELS_PER_MM = 3
 
+/** Sent on the window when two fingers take over from whatever one was doing. */
+export const PINCH_EVENT = 'canvas-pinch'
+/** Element in the menu bar for buttons of the canvas, on phones. */
+export const CANVAS_BAR_SLOT = 'canvas-bar-slot'
+
 const FIT_PADDING_PX = 48
 
 export function computeFitView(
@@ -7,14 +12,14 @@ export function computeFitView(
   viewportH: number,
   paperW: number,
   paperH: number,
-  /** Room to leave above and below for buttons on top of the canvas. */
-  room = { top: 0, bottom: 0 },
+  /** Height of buttons over the bottom: what's left over around the page goes there first. */
+  coveredBelow = 0,
 ): { zoom: number; pan: { x: number; y: number } } | null {
   if (viewportW <= 0 || viewportH <= 0 || paperW <= 0 || paperH <= 0) return null
 
-  const padding = Math.min(FIT_PADDING_PX, Math.min(viewportW, viewportH) * 0.05)
+  const padding = Math.min(FIT_PADDING_PX, Math.min(viewportW, viewportH) * 0.03)
   const availW = viewportW - padding * 2
-  const availH = viewportH - padding * 2 - room.top - room.bottom
+  const availH = viewportH - padding * 2
   const zoom = Math.min(availW / paperW, availH / paperH)
   const clampedZoom = Math.max(0.25, Math.min(4, zoom))
 
@@ -22,7 +27,7 @@ export function computeFitView(
     zoom: clampedZoom,
     pan: {
       x: (viewportW - paperW * clampedZoom) / 2,
-      y: (viewportH + room.top - room.bottom - paperH * clampedZoom) / 2,
+      y: Math.max(padding, (viewportH - coveredBelow - paperH * clampedZoom) / 2),
     },
   }
 }

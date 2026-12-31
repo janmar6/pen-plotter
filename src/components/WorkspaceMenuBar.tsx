@@ -3,6 +3,7 @@ import { CANVAS_SIZES } from '@/core/canvas-sizes'
 import { loadProjectFromFile } from '@/core/file-drop'
 import { shortcutLabel } from '@/core/shortcut-label'
 import { useColorScheme } from '@/hooks/useColorScheme'
+import { CANVAS_BAR_SLOT } from './canvas-utils'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import type { ColorSchemePreference } from '@/color-scheme'
 import {
@@ -250,6 +251,7 @@ export function WorkspaceMenuBar({
       </div>
 
       <div className="menu-bar-history">
+        <span id={CANVAS_BAR_SLOT} />
         <button type="button" className="icon-btn" aria-label="Undo" disabled={!canUndo} onClick={undo}>
           ↶
         </button>

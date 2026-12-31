@@ -2,8 +2,11 @@ import type { LineArt, LineArtSettings, PixelArtStyle, PixelGrid, PixelGridSourc
 import { PEN_VISUAL_WIDTH } from './scene-model'
 import { normalizeLineArtSettings } from './line-art'
 import { transformPoints } from './geometry'
+import { sampleCompositedLuminance } from './line-art-pixels'
+import { DEFAULT_WAVE_SPACING_MM, hatchLines, hatchPitch, TONE_SKIP, waveLines, type HatchDirection, type ToneArea } from './tone-lines'
 
-export type ImportStyleId = PixelArtStyle['kind'] | 'lineArt'
+/** Wavy and hatch lines are part of line art, on their own or under its lines. */
+export type ImportStyleId = Exclude<PixelArtStyle['kind'], 'wave' | 'hatch'> | 'lineArt'
 
 export type PngImportOptions = {
   importStyle: ImportStyleId
@@ -39,15 +42,6 @@ const BAYER_4 = [
   [15, 7, 13, 5],
 ]
 
-const TONE_SKIP = 6
-const HATCH_MIN_SPACING_MM = 0.5
-const HATCH_MAX_SPACING_MM = 10
-const HATCH_PITCH_PER_ANGLE_MM = 0.3
-/** Shorter dashes read as specks and each costs a pen lift. */
-const HATCH_MIN_SEGMENT_MM = 0.8
-/** Each level halves the lines drawn: level 0 = every line, 1 = every 2nd, … */
-const HATCH_LEVELS = 5
-
 /** Longest side an image is worked on at; the pen can't show more. */
 const LOADED_MAX_PX = 3200
 
@@ -80,40 +74,6 @@ function clampTone(value: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))
-}
-
-/** Sample luminance composited on white — transparent pixels read as white (no ink). */
-function sampleCompositedLuminance(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  cols: number,
-  rows: number,
-): Float32Array {
-  const out = new Float32Array(cols * rows)
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const x0 = Math.floor((col * width) / cols)
-      const x1 = Math.max(x0 + 1, Math.floor(((col + 1) * width) / cols))
-      const y0 = Math.floor((row * height) / rows)
-      const y1 = Math.max(y0 + 1, Math.floor(((row + 1) * height) / rows))
-      let sum = 0
-      let count = 0
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) {
-          const i = (y * width + x) * 4
-          const alpha = data[i + 3] / 255
-          const r = data[i] * alpha + 255 * (1 - alpha)
-          const g = data[i + 1] * alpha + 255 * (1 - alpha)
-          const b = data[i + 2] * alpha + 255 * (1 - alpha)
-          sum += 0.299 * r + 0.587 * g + 0.114 * b
-          count++
-        }
-      }
-      out[row * cols + col] = count > 0 ? sum / count : 255
-    }
-  }
-  return out
 }
 
 function applyToneAdjust(
@@ -252,11 +212,7 @@ export function processImageData(
   const ink = luminanceToInk(adjusted, invert)
 
   const cells =
-    options.importStyle === 'wave'
-      ? Uint8Array.from(ink, (v) => Math.round(clampTone(v)))
-      : ditherEnabled
-        ? ditherBayer(ink, cols, rows)
-        : quantizeLevels(ink, levels)
+    ditherEnabled ? ditherBayer(ink, cols, rows) : quantizeLevels(ink, levels)
 
   const cellWidthMm = options.widthMm / cols
   const cellHeightMm = options.heightMm / rows
@@ -383,230 +339,10 @@ function hatchSegments(
 }
 
 
-function traceLineSegments(
-  grid: PixelGrid,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  threshold: number,
-  step: number,
-): PixelPlotPrimitive[] {
-  const out: PixelPlotPrimitive[] = []
-  const dx = x1 - x0
-  const dy = y1 - y0
-  const len = Math.hypot(dx, dy)
-  if (len < 0.01) return out
-  const ux = dx / len
-  const uy = dy / len
-  let drawing = false
-  let start: Point | null = null
-
-  for (let d = 0; d <= len; d += step) {
-    const x = x0 + ux * d
-    const y = y0 + uy * d
-    const tone = sampleToneAt(grid, x, y)
-    const shouldDraw = tone >= threshold && tone >= TONE_SKIP
-
-    if (shouldDraw && !drawing) {
-      start = { x, y }
-      drawing = true
-    } else if (!shouldDraw && drawing && start) {
-      if (Math.hypot(x - start.x, y - start.y) >= HATCH_MIN_SEGMENT_MM) {
-        out.push({ type: 'segment', a: start, b: { x, y } })
-      }
-      drawing = false
-      start = null
-    }
-  }
-
-  if (drawing && start) {
-    out.push({ type: 'segment', a: start, b: { x: x1, y: y1 } })
-  }
-  return out
-}
-
-function clipLineToRect(
-  px: number,
-  py: number,
-  dx: number,
-  dy: number,
-  rx: number,
-  ry: number,
-  rw: number,
-  rh: number,
-): { a: Point; b: Point } | null {
-  const x2 = rx + rw
-  const y2 = ry + rh
-  const points: Point[] = []
-
-  function addAt(t: number) {
-    points.push({ x: px + dx * t, y: py + dy * t })
-  }
-
-  if (Math.abs(dx) > 1e-9) {
-    for (const x of [rx, x2]) {
-      const t = (x - px) / dx
-      const y = py + dy * t
-      if (y >= ry - 1e-9 && y <= y2 + 1e-9) addAt(t)
-    }
-  }
-  if (Math.abs(dy) > 1e-9) {
-    for (const y of [ry, y2]) {
-      const t = (y - py) / dy
-      const x = px + dx * t
-      if (x >= rx - 1e-9 && x <= x2 + 1e-9) addAt(t)
-    }
-  }
-
-  if (points.length < 2) return null
-
-  let bestA = points[0]
-  let bestB = points[0]
-  let maxDist = -1
-  for (let i = 0; i < points.length; i++) {
-    for (let j = i + 1; j < points.length; j++) {
-      const dist = Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y)
-      if (dist > maxDist) {
-        maxDist = dist
-        bestA = points[i]
-        bestB = points[j]
-      }
-    }
-  }
-
-  return maxDist > 0.1 ? { a: bestA, b: bestB } : null
-}
-
-/** Line angles in drawing order; later ones only appear in darker areas. */
-function hatchAnglesFor(style: PixelArtStyle): number[] {
-  const horizontal = 0
-  const vertical = Math.PI / 2
-  switch (hatchDirection(style)) {
-    case 'horizontal':
-      return [horizontal]
-    case 'vertical':
-      return [vertical]
-    default:
-      return [horizontal, vertical]
-  }
-}
-
-export type HatchDirection = 'horizontal' | 'vertical' | 'cross'
-
 export function hatchDirection(style: PixelArtStyle): HatchDirection {
   if (style.hatchAngle === 'horizontal' || style.hatchAngle === 'vertical') return style.hatchAngle
   if (style.hatchAngle === 'diagonal' || style.hatchAngles === 1) return 'horizontal'
   return 'cross'
-}
-
-/** Sparse lines show in light areas; the lines between them only where it's darker. */
-function hatchLineLevel(index: number): number {
-  let level = 0
-  while (level < HATCH_LEVELS - 1 && index % 2 ** (level + 1) === 0) level++
-  return level
-}
-
-/** Darkness (0–1) at which lines of this level are needed to reach the right spacing. */
-function hatchLevelMinTone(level: number, pitchMm: number): number {
-  const spacing = pitchMm * 2 ** level
-  const tone =
-    Math.log(HATCH_MAX_SPACING_MM / spacing) /
-    Math.log(HATCH_MAX_SPACING_MM / pitchMm)
-  return Math.min(0.95, tone)
-}
-
-function expandHatchGrid(grid: PixelGrid, style: PixelArtStyle, threshold: number): PixelPlotPrimitive[] {
-  const out: PixelPlotPrimitive[] = []
-  const widthMm = grid.cols * grid.cellWidthMm
-  const heightMm = grid.rows * grid.cellHeightMm
-  const angles = hatchAnglesFor(style)
-  const angleCount = angles.length
-  // Angles overlap, so space each one out to keep solid black from flooding.
-  const pitchMm = Math.max(HATCH_MIN_SPACING_MM, HATCH_PITCH_PER_ANGLE_MM * angleCount)
-  const cx = grid.x + widthMm / 2
-  const cy = grid.y + heightMm / 2
-  const lineCount = Math.ceil(Math.hypot(widthMm, heightMm) / 2 / pitchMm)
-  const step = 0.35
-
-  for (let layerIdx = 0; layerIdx < angleCount; layerIdx++) {
-    const angle = angles[layerIdx]
-    const dirX = Math.cos(angle)
-    const dirY = Math.sin(angle)
-    const layerMinTone = threshold + ((255 - threshold) * layerIdx) / angleCount
-
-    for (let line = -lineCount; line <= lineCount; line++) {
-      const offset = line * pitchMm
-      const clipped = clipLineToRect(
-        cx - dirY * offset,
-        cy + dirX * offset,
-        dirX,
-        dirY,
-        grid.x,
-        grid.y,
-        widthMm,
-        heightMm,
-      )
-      if (!clipped) continue
-      out.push(
-        ...traceLineSegments(
-          grid,
-          clipped.a.x,
-          clipped.a.y,
-          clipped.b.x,
-          clipped.b.y,
-          Math.max(layerMinTone, hatchLevelMinTone(hatchLineLevel(line), pitchMm) * 255),
-          step,
-        ),
-      )
-    }
-  }
-
-  return out
-}
-
-export const DEFAULT_WAVE_SPACING_MM = 2
-/** Points per wave: enough to look round without flooding the plan with moves. */
-const WAVE_POINTS = 8
-/** Wavelength in the lightest and darkest areas. */
-const WAVE_LONG_MM = 5
-const WAVE_SHORT_MM = 1
-
-/** Horizontal lines that wiggle taller and tighter where the image is darker. */
-function expandWaveGrid(grid: PixelGrid, style: PixelArtStyle, threshold: number): PixelPlotPrimitive[] {
-  const out: PixelPlotPrimitive[] = []
-  const widthMm = grid.cols * grid.cellWidthMm
-  const heightMm = grid.rows * grid.cellHeightMm
-  const spacing = Math.max(0.8, style.lineSpacingMm ?? DEFAULT_WAVE_SPACING_MM)
-  const rows = Math.max(1, Math.floor(heightMm / spacing))
-  const maxAmplitude = spacing * 0.5
-
-  for (let row = 0; row < rows; row++) {
-    const baseY = grid.y + (heightMm - (rows - 1) * spacing) / 2 + row * spacing
-    let points: Point[] = []
-    let phase = 0
-    const flush = () => {
-      if (points.length > 1 && points[points.length - 1].x - points[0].x >= HATCH_MIN_SEGMENT_MM) {
-        out.push({ type: 'path', points })
-      }
-      points = []
-    }
-    let x = grid.x
-    while (x <= grid.x + widthMm) {
-      const tone = sampleToneAt(grid, x, baseY)
-      const t = toneFactor(tone)
-      if (tone < threshold) {
-        flush()
-      } else {
-        const y = baseY + Math.sin(phase) * maxAmplitude * t
-        points.push({ x, y: Math.max(grid.y, Math.min(grid.y + heightMm, y)) })
-        phase += (2 * Math.PI) / WAVE_POINTS
-      }
-      x += (WAVE_LONG_MM * (WAVE_SHORT_MM / WAVE_LONG_MM) ** t) / WAVE_POINTS
-    }
-    flush()
-  }
-  return out
 }
 
 const expandedGrids = new WeakMap<PixelGrid, PixelPlotPrimitive[]>()
@@ -621,15 +357,15 @@ export function expandPixelGrid(grid: PixelGrid): PixelPlotPrimitive[] {
   return primitives
 }
 
-/** Turns the drawing around the middle of its grid. */
+/** Turns and mirrors the drawing around the middle of its grid. */
 function turnPrimitives(primitives: PixelPlotPrimitive[], grid: PixelGrid): PixelPlotPrimitive[] {
   const deg = grid.turnedDeg ?? 0
-  if (deg === 0) return primitives
+  if (deg === 0 && !grid.isMirrored) return primitives
   const middle = {
     x: grid.x + (grid.cols * grid.cellWidthMm) / 2,
     y: grid.y + (grid.rows * grid.cellHeightMm) / 2,
   }
-  const turn = (points: Point[]) => transformPoints(points, middle, deg, 1, 1)
+  const turn = (points: Point[]) => transformPoints(points, middle, deg, grid.isMirrored ? -1 : 1, 1)
   return primitives.map((prim) => {
     switch (prim.type) {
       case 'circle':
@@ -658,11 +394,18 @@ function buildPrimitives(grid: PixelGrid): PixelPlotPrimitive[] {
   const minR = style.minSize * cellMm
   const maxR = style.maxSize * cellMm
 
-  if (style.kind === 'hatch') {
-    return expandHatchGrid(grid, style, threshold)
-  }
-  if (style.kind === 'wave') {
-    return expandWaveGrid(grid, style, threshold)
+  if (style.kind === 'hatch' || style.kind === 'wave') {
+    const area: ToneArea = {
+      x: grid.x,
+      y: grid.y,
+      widthMm: cols * grid.cellWidthMm,
+      heightMm: rows * grid.cellHeightMm,
+      toneAt: (x, y) => sampleToneAt(grid, x, y),
+    }
+    if (style.kind === 'wave') {
+      return waveLines(area, style.lineSpacingMm ?? DEFAULT_WAVE_SPACING_MM, threshold).map((points) => ({ type: 'path', points }))
+    }
+    return hatchLines(area, hatchDirection(style), threshold).map(([a, b]) => ({ type: 'segment', a, b }))
   }
 
   for (let row = 0; row < rows; row++) {
@@ -707,12 +450,7 @@ function buildPrimitives(grid: PixelGrid): PixelPlotPrimitive[] {
 }
 
 const GRID_MIN = 8
-const GRID_MAX = 256
-
-/** Hatch and waves only sample tone from the grid, so they can use a finer one than drawn cells. */
-export function maxGridDensity(style: ImportStyleId): number {
-  return style === 'hatch' || style === 'wave' ? GRID_MAX : 128
-}
+export const GRID_MAX = 128
 const DEFAULT_GRID_DENSITY = 48
 
 /** Derive row count from column count while preserving image aspect ratio. */
@@ -775,19 +513,6 @@ export function defaultImportOptions(
   }
 }
 
-const ALL_STYLES: { id: ImportStyleId; label: string; legacy?: boolean }[] = [
-  { id: 'lineArt', label: 'Line art' },
-  { id: 'wave', label: 'Wavy lines' },
-  { id: 'hatch', label: 'Hatch lines' },
-  { id: 'circle', label: 'Circles (variable size)', legacy: true },
-  { id: 'scribble', label: 'Scribble', legacy: true },
-]
-
-/** Retired styles are only offered when editing an import that already uses one. */
-export function importStyleOptions(current?: ImportStyleId) {
-  return ALL_STYLES.filter((s) => !s.legacy || s.id === current)
-}
-
 export function capturePixelGridSource(
   imageData: ImageData,
   options: Pick<
@@ -846,9 +571,8 @@ export function importOptionsFromLineArt(art: LineArt): PngImportOptions {
 export function importOptionsFromGrid(grid: PixelGrid): PngImportOptions {
   const widthMm = grid.cols * grid.cellWidthMm
   const heightMm = grid.rows * grid.cellHeightMm
-  const source = grid.source
-  return {
-    importStyle: grid.style.kind,
+  const { source, style } = grid
+  const common = {
     cols: grid.cols,
     rows: grid.rows,
     widthMm,
@@ -860,9 +584,24 @@ export function importOptionsFromGrid(grid: PixelGrid): PngImportOptions {
     contrast: source?.contrast ?? 1,
     brightness: source?.brightness ?? 0,
     invert: source?.invert ?? false,
-    style: grid.style,
-    lineArt: normalizeLineArtSettings(),
+    style,
     threshold: grid.threshold ?? TONE_SKIP,
+  }
+  const { kind } = style
+  if (kind !== 'wave' && kind !== 'hatch') return { ...common, importStyle: kind, lineArt: normalizeLineArtSettings() }
+  // These used to be grids; they are line art now, so they can be masked and combined.
+  const direction = hatchDirection(style)
+  return {
+    ...common,
+    importStyle: 'lineArt',
+    lineArt: normalizeLineArtSettings({
+      method: 'flow',
+      lines: false,
+      tone: kind,
+      toneSpacing: kind === 'wave' ? (style.lineSpacingMm ?? DEFAULT_WAVE_SPACING_MM) : hatchPitch(direction),
+      toneDirection: direction,
+      toneDetail: grid.cols,
+    }),
   }
 }
 

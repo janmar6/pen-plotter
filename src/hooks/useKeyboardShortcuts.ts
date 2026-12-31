@@ -132,6 +132,13 @@ function handleKeyboardShortcut(e: KeyboardEvent, options: ShortcutOptions = {})
     return
   }
 
+  if (key === 'e' && !mod && !e.altKey) {
+    if (typing) return
+    e.preventDefault()
+    setTool('eraser')
+    return
+  }
+
   if (key === 'f' && !mod && !e.altKey) {
     if (typing) return
     e.preventDefault()
